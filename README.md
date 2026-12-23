@@ -1,6 +1,6 @@
 # portfolio
 
-A book on a desk. Plain HTML, CSS and JavaScript, with nothing to install.
+A wide, cloth-bound book on a desk, in 3D. Plain HTML, CSS and JavaScript with a copy of three.js in `lib/`. Nothing to install.
 
 ## Add designs
 
@@ -8,5 +8,13 @@ A book on a desk. Plain HTML, CSS and JavaScript, with nothing to install.
 2. Run `node build.js`.
 
 Files are ordered by name. `03 Night market.jpg` comes third and is captioned "Night market".
-Tall and square pictures get a page each. Wide ones run across both pages.
+Most pictures get a page. Very wide ones run across both pages, long web pages are cut into columns, and more than six photos also get a contact sheet. A section with no pictures is left out of the book.
 Code projects, links and the about text are in `content.js`.
+
+## Look at it on your computer
+
+Opening `index.html` directly will not work; browsers need a small server. Run `python3 -m http.server` in this folder and open http://localhost:8000.
+
+## Files
+
+`pages.js` draws what is printed. `book.js` is the paper, cloth, light and turning.

@@ -1,281 +1,427 @@
-{
+import * as THREE from './lib/three.module.min.js'
+import { W, H, pages, pieces, tabs, stops, last, ready, load, paint, paintTab } from './pages.js'
+
 const $ = id => document.getElementById(id)
-const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
-const calm = matchMedia('(prefers-reduced-motion: reduce)')
-const book = $('book'), air = $('air'), halves = [$('left'), $('right')]
-const COLORS = ['#f2bccb', '#a9cbd6', '#b3e6ae', '#c592c4', '#f4d35e']
+const calm = matchMedia('(prefers-reduced-motion: reduce)'), coarse = matchMedia('(pointer: coarse)').matches
+const desk = $('desk'), hot = $('hot'), canvas = $('gl')
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), mix = (a, b, k) => a + (b - a) * k
 
-/* ---- the little man: one frame per right-hand page, so flipping makes him run ---- */
-const pt = (x, y, len, deg) => [x + len * Math.sin(deg * Math.PI / 180), y + len * Math.cos(deg * Math.PI / 180)]
-function runner(n) {
-  const limb = (x, y, a, b, l1, l2, w) => {
-    const k = pt(x, y, l1, a), e = pt(...k, l2, b)
-    return `<path d="M${x} ${y}L${k}L${e}" stroke-width="${w}"/>`
+let gl
+try { gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }) } catch { plain() }
+if (gl) await start()
+
+function plain() {
+  document.body.classList.add('plain')
+  const seen = new Set()
+  for (const p of pages) for (const h of p.hot) if (h.lift !== undefined && !seen.has(h.lift)) {
+    seen.add(h.lift); const im = new Image(); im.loading = 'lazy'; im.src = pieces[h.lift].src; im.alt = h.label; desk.append(im)
   }
-  const f = n / 6 * 2 * Math.PI, dy = -4 * Math.abs(Math.sin(f))
-  const leg = q => limb(48, 64 + dy, 42 * Math.sin(q), 42 * Math.sin(q) - 12 - 62 * Math.max(0, Math.cos(q)), 16, 16, 11)
-  const arm = q => limb(53, 40 + dy, 46 * Math.sin(q), 46 * Math.sin(q) + 65, 13, 12, 8)
-  return `<svg class="man" viewBox="0 0 100 104" aria-hidden="true"><path d="M44 98L104 82L62 98Z" fill="#0003"/>
-<g fill="none" stroke="#111" stroke-linecap="round" stroke-linejoin="round">${leg(f)}${leg(f + Math.PI)}${arm(f + Math.PI)}${arm(f)}
-<path d="M52 ${42 + dy}L48 ${62 + dy}" stroke-width="21"/></g><circle cx="57" cy="${17 + dy}" r="13" fill="#111"/></svg>`
+  for (const h of pages[pages.length - 2].hot) { const a = document.createElement('a'); a.href = h.href; a.textContent = h.label; desk.append(a) }
 }
-const standing = `<svg viewBox="0 0 100 150" aria-hidden="true"><defs><linearGradient id="sh" x1="0" x2="1"><stop stop-color="#0009"/><stop offset="1" stop-color="#0000"/></linearGradient></defs>
-<path d="M34 146L190 92L190 104L64 147Z" fill="url(#sh)"/><circle cx="50" cy="21" r="20"/>
-<path d="M29 40C19 44 14 62 14 78C14 86 23 86 25 79L30 60L28 138C28 149 43 149 45 139L50 112L55 139C57 149 72 149 72 138L70 60L75 79C77 86 86 86 86 78C86 62 81 44 71 40C58 45 42 45 29 40Z"/></svg>`
 
-/* ---- pages ---- */
-const pages = [], pieces = [], starts = []
-const add = (html, cls = '', sec = null) => pages.push({ html, cls, sec })
-const piece = o => pieces.push(o) - 1
-const cap = t => t ? `<p class="cap hand">${esc(t)}</p>` : ''
-const img = (src, alt) => `<img src="${esc(src)}" alt="${esc(alt || '')}" draggable="false" decoding="sync">`
-const toLeft = sec => { if (pages.length % 2 === 0) add('', '', sec) }
+async function start() {
+await ready
 
-function single(p, sec) {
-  add(`<button class="plate" data-lift="${piece(p)}">${img(p.src, p.title || sec)}</button>${cap(p.title)}`, '', sec)
-}
-function spread(p, sec) {
-  toLeft(sec)
-  const i = piece(p), r = p.w / p.h, fit = r < 1.36 || r > 1.65 ? ' fit' : ''
-  for (const side of [0, 1]) add(`<button class="bleed${fit}" data-lift="${i}" data-wide ${side ? 'tabindex="-1" aria-hidden="true"' : ''}>${img(p.src, p.title || sec)}</button>`, 'full', sec)
-}
-/* Tall pieces share an opening; a wide one waits until the opening is complete. */
-function layout(list, sec) {
-  const wide = []
-  for (const p of list) {
-    if (p.w / p.h > 1.2) wide.push(p); else single(p, sec)
-    if (pages.length % 2) while (wide.length) spread(wide.shift(), sec)
+/* ================= materials ================= */
+gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 1, 50, 2500)
+scene.background = new THREE.Color('#cfcecb')
+const aniso = Math.min(8, gl.capabilities.getMaxAnisotropy())
+const sketch = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); return c }
+const texture = (cv, srgb = true) => { const t = new THREE.CanvasTexture(cv); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; return t }
+const tile = (t, x, y) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(x, y); return t }
+
+const weave = sketch(256, 256, (c, w) => {
+  c.fillStyle = '#777'; c.fillRect(0, 0, w, w)
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+    const v = (x + y) % 2 ? 150 + Math.random() * 90 : 70 + Math.random() * 60
+    c.fillStyle = `rgb(${v},${v},${v})`; (x + y) % 2 ? c.fillRect(x * 4, y * 4 + .5, 4, 3) : c.fillRect(x * 4 + .5, y * 4, 3, 4)
   }
-  while (wide.length) spread(wide.shift(), sec)
-}
-
-add(`<h1>${esc(CONTENT.name)}</h1>${standing}<p>${esc(CONTENT.line)}</p>`, 'cloth cover')
-add('', 'cloth')
-add('', 'title')
-for (const [key, name] of Object.entries(CONTENT.sections)) {
-  toLeft()
-  starts.push({ name, slug: name.toLowerCase(), at: pages.length })
-  if (key === 'code') {
-    for (const p of CONTENT.projects) add(`<button class="taped" data-lift="${piece({ src: p.img, title: p.name })}">${img(p.img, p.name)}</button><h2>${esc(p.name)}</h2><p>${esc(p.text)}</p><a href="${esc(p.url)}" target="_blank" rel="noopener">See the code</a>`, 'proj', name)
-    continue
-  }
-  const list = WORK[key] || []
-  if (!list.length) for (let i = 0; i < 2; i++) add(`<div class="mount"><i></i><i></i><i></i><i></i><span class="hand">${i ? 'and here' : `${esc(name.toLowerCase())} go here`}</span></div>`, '', name)
-  if (key === '3-photos' && list.length > 3) for (let i = 0; i < list.length; i += 20)
-    add(`<div class="sheet">${list.slice(i, i + 20).map(p => `<button data-lift="${piece(p)}">${img(p.src, p.title || 'Photograph')}</button>`).join('')}</div>`, '', name)
-  layout(list, name)
-}
-toLeft()
-add(`<button class="taped" data-lift="${piece({ src: 'images/alif.jpg', title: CONTENT.name })}">${img('images/alif.jpg', CONTENT.name)}</button>${CONTENT.about.map(t => `<p>${esc(t)}</p>`).join('')}`, 'proj me', 'About')
-add(`<h2>Say hello</h2><ul>${CONTENT.links.map(([t, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a></li>`).join('')}</ul>`, 'cloth ends', 'About')
-add('', 'cloth')
-pages[2].html = `<h2>${esc(CONTENT.line)}</h2><ol>${starts.map(s => `<li><button data-go="${s.at}"><span>${s.name}</span><span>${s.at}</span></button></li>`).join('')}<li><button data-go="${pages.length - 3}"><span>About</span><span>${pages.length - 3}</span></button></li></ol><p class="hand">flip me</p>`
-
-const last = pages.length / 2
-const pageHTML = i => {
-  const p = pages[i]
-  if (!p) return ''
-  const right = i % 2 === 0, bare = /cloth/.test(p.cls)
-  return `<div class="page ${right ? 'R' : 'L'} ${p.cls}">${p.html}${bare || p.cls === 'full' ? '' : `<span class="num">${i}</span>`}${right && i ? runner(i / 2) : ''}</div>`
-}
-
-/* ---- state: s = sheets turned; side = which page a narrow screen looks at ---- */
-let s = 0, side = 1, one = false, P = 400, busy = false
-const stops = [...starts, { name: 'About', slug: 'about', at: pages.length - 3 }]
-const tabs = starts.map((t, i) => {
-  const b = document.createElement('button')
-  b.textContent = t.name; b.style.setProperty('--i', i); b.style.setProperty('--c', COLORS[i % 5])
-  b.onclick = e => { e.stopPropagation(); goPage(t.at) }
-  return b
 })
-$('tabs').append(...tabs)
-const index = document.createElement('nav')
-index.id = 'index'; index.setAttribute('aria-label', 'Sections')
-index.append(...starts.map((t, i) => {
-  const b = document.createElement('button')
-  b.textContent = t.name; b.style.setProperty('--c', COLORS[i % 5]); b.onclick = () => goPage(t.at)
-  return b
-}))
-document.body.prepend(index)
+const cloth = new THREE.MeshStandardMaterial({ color: '#e63f22', roughness: .85, bumpMap: tile(texture(weave, false), 1 / 34, 1 / 34), bumpScale: 2 })
+const ink = new THREE.MeshStandardMaterial({ transparent: true, roughness: .9, polygonOffset: true, polygonOffsetFactor: -2, bumpMap: tile(texture(weave, false), W / 34, H / 34), bumpScale: .5 })
+const edge = new THREE.MeshStandardMaterial({ roughness: 1, map: tile(texture(sketch(64, 256, (c, w, h) => {
+  for (let y = 0; y < h; y++) { const v = 205 + Math.random() * 50 - (y % 5 === 0 ? 60 : 0); c.fillStyle = `rgb(${v},${v},${v * .97})`; c.fillRect(0, y, w, 1) }
+})), .02, .16) })
 
-const put = (h, i) => { if (h.dataset.i !== String(i)) { h.dataset.i = i; h.innerHTML = pageHTML(i) } }
-function place() {
-  if (one) { if (s === 0) side = 1; if (s === last) side = 0 }
-  const x = one ? (side ? -P / 2 : P / 2) : s === 0 ? -P / 2 : s === last ? P / 2 : 0
-  book.style.transform = `translateX(${x}px)`
+/* ================= pages as textures ================= */
+const RES = coarse ? 1200 : 1600, KEEP = coarse ? 10 : 18
+const cache = new Map()
+function tex(i) {
+  let e = cache.get(i)
+  if (e) { cache.delete(i); cache.set(i, e); return e.t }
+  const cv = document.createElement('canvas'); cv.width = RES; cv.height = RES * .75
+  paint(i, cv); e = { t: texture(cv), cv }; cache.set(i, e)
+  const waits = (pages[i]?.src || []).map(load)
+  if (waits.length) Promise.all(waits).then(() => { if (cache.get(i) !== e) return; paint(i, cv); e.t.needsUpdate = true; wake() })
+  return e.t
 }
+function trim() {
+  const used = new Set(); scene.traverse(o => o.material?.map && o.visible && used.add(o.material.map))
+  for (const [i, e] of cache) { if (cache.size <= KEEP) break; if (!used.has(e.t)) { e.t.dispose(); e.cv.width = 0; cache.delete(i) } }
+}
+let idle = 0
+function preload(s) {
+  clearTimeout(idle)
+  const want = [2 * s + 1, 2 * s + 2, 2 * s - 2, 2 * s - 3].filter(i => i > 0 && i < pages.length)
+  for (const i of [2 * s + 3, 2 * s + 4, 2 * s - 4, 2 * s - 5]) pages[i]?.src.forEach(load)
+  const next = () => { const i = want.shift(); if (i === undefined) return; if (!busy) { gl.initTexture(tex(i)); trim() } idle = setTimeout(next, 60) }
+  idle = setTimeout(next, 120)
+}
+
+/* ================= the book, in page units (a page is 100 high) ================= */
+const TH = 1.3, OVER = 1.6, LEAVES = last - 2, T = clamp(LEAVES * .24, 4.4, 9), N = 46
+let swell = 1 // pressed flat when the book is shut
+const count = s => clamp(s - 1, 0, LEAVES)
+/* how high the open pages lie, x away from the gutter, when h of paper is under them */
+const lie = (x, h) => TH + .1 + h * (1 - Math.exp(-((x / 4.5) ** 1.4))) + swell * Math.min(1.5, h * .4) * Math.exp(-(((x - 13) / 10) ** 2))
+const slope = (x, h) => Math.atan((lie(x + .05, h) - lie(Math.max(0, x - .05), h)) / .1)
+const U = Array.from({ length: N + 1 }, (_, i) => W * (i / N) ** 1.7)
+
+/* the shape of one sheet: t runs from 0 (lying right) to 1 (lying left); lead bends it */
+function curve(t, lead, hR, hL, eps, us = U) {
+  const out = []; let x = 0, y = TH + .1 + eps, u = 0, i = 0
+  const go = (du, k) => {
+    const p = clamp(t + lead * (Math.min(k, W) / W - .5)), a = slope(k, hR) * (1 - p) + (Math.PI - slope(k, hL)) * p
+    x += Math.cos(a) * du; y += Math.sin(a) * du
+    y = Math.max(y, lie(Math.abs(x), x > 0 ? hR : hL) + eps * Math.min(1, k / 3)); return a
+  }
+  for (const target of us) {
+    const steps = us === U ? 1 : Math.ceil((target - u) / 1.5) || 1, du = (target - u) / steps
+    let a = slope(0, hR)
+    for (let k = 0; k < steps; k++) a = go(du, u + du * (k + .5))
+    u = target; out[i++] = [x, y, a]
+  }
+  return out
+}
+function strip(n) {
+  const g = new THREE.BufferGeometry(), m = (n + 1) * 2, idx = []
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(m * 3), 3).setUsage(THREE.DynamicDrawUsage))
+  g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(m * 3), 3).setUsage(THREE.DynamicDrawUsage))
+  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(m * 2), 2))
+  for (let i = 0; i < n; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 2, i * 2 + 1, i * 2 + 3)
+  g.setIndex(idx); return g
+}
+function shape(g, pts, z0, z1) {
+  const p = g.attributes.position.array, n = g.attributes.normal.array
+  pts.forEach(([x, y, a], i) => {
+    p.set([x, y, z0, x, y, z1], i * 6); const nx = -Math.sin(a), ny = Math.cos(a); n.set([nx, ny, 0, nx, ny, 0], i * 6)
+  })
+  g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = true
+}
+/* a printed strip of paper: one mesh per side */
+function paper(us, u0, u1) {
+  const g = strip(us.length - 1), g2 = new THREE.BufferGeometry()
+  for (const k of ['position', 'normal']) g2.setAttribute(k, g.attributes[k])
+  g2.setIndex(g.index); g2.setAttribute('uv', g.attributes.uv.clone())
+  us.forEach((u, i) => { const k = (u - u0) / (u1 - u0); g.attributes.uv.array.set([k, 1, k, 0], i * 4); g2.attributes.uv.array.set([1 - k, 1, 1 - k, 0], i * 4) })
+  const mk = (geo, side) => { const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ roughness: 1, side, shadowSide: THREE.DoubleSide })); m.frustumCulled = false; m.receiveShadow = true; return m }
+  const front = mk(g, THREE.FrontSide), back = mk(g2, THREE.BackSide), o = new THREE.Group()
+  o.add(front, back); scene.add(o)
+  return { o, front, back, g }
+}
+const setMap = (m, t) => { if (m.material.map !== t) { const had = !!m.material.map; m.material.map = t; if (m.material.emissive.r) m.material.emissiveMap = t; if (!had) m.material.needsUpdate = true } }
+
+const rest = [paper(U, 0, W), paper(U, 0, W)] // left, right
+rest[0].front.visible = false; rest[1].back.visible = false
+const flyers = Array.from({ length: 7 }, () => { const f = paper(U, 0, W); f.front.castShadow = true; f.o.visible = false; for (const m of [f.front, f.back]) m.material.emissive.set('#4a443c'); return f }) // light comes through a lifted sheet
+
+/* the block of sheets under each open page: front edge and fore-edge */
+edge.shadowSide = THREE.DoubleSide
+const blocks = [0, 1].map(right => {
+  const g = strip(N + 1), m = new THREE.Mesh(g, edge); if (!right) g.index.array.reverse(); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; scene.add(m); return m
+})
+function block(m, pts, h) {
+  m.visible = h > .02; if (!m.visible) return
+  const p = m.geometry.attributes.position.array, n = m.geometry.attributes.normal.array, uv = m.geometry.attributes.uv.array
+  pts.forEach(([x, y], i) => { p.set([x, y, H / 2, x, TH, H / 2], i * 6); n.set([0, 0, 1, 0, 0, 1], i * 6); uv.set([x, y, x, TH], i * 4) })
+  const [x, y] = pts[N], j = N + 1, s = Math.sign(x)
+  p.set([x, y, -H / 2, x, TH, -H / 2], j * 6); n.set([s, 0, 0, s, 0, 0], j * 6); uv.set([H, y, H, TH], j * 4)
+  for (const k of ['position', 'normal', 'uv']) m.geometry.attributes[k].needsUpdate = true
+}
+
+/* cloth boards */
+function slab(w, h, th, r) {
+  const s = new THREE.Shape(), b = .28, x = -w / 2 + b, y = -h / 2 + b, X = w / 2 - b, Y = h / 2 - b
+  s.moveTo(x + r, y); s.lineTo(X - r, y); s.quadraticCurveTo(X, y, X, y + r); s.lineTo(X, Y - r); s.quadraticCurveTo(X, Y, X - r, Y); s.lineTo(x + r, Y); s.quadraticCurveTo(x, Y, x, Y - r); s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y)
+  const g = new THREE.ExtrudeGeometry(s, { depth: th - 2 * b, bevelSize: b, bevelThickness: b, bevelSegments: 3, curveSegments: 5 })
+  g.translate(0, 0, -(th - 2 * b) / 2); g.rotateX(-Math.PI / 2)
+  const m = new THREE.Mesh(g, cloth); m.castShadow = m.receiveShadow = true; return m
+}
+function sheetOn(y, up, flip) { // a flat printed area on a board
+  const g = new THREE.BufferGeometry(), x0 = .4, x1 = W + .4, z = H / 2, u = flip ? [1, 0] : [0, 1]
+  g.setAttribute('position', new THREE.Float32BufferAttribute([x0, y, -z, x1, y, -z, x0, y, z, x1, y, z], 3))
+  g.setAttribute('normal', new THREE.Float32BufferAttribute([0, up, 0, 0, up, 0, 0, up, 0, 0, up, 0], 3))
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([u[0], 1, u[1], 1, u[0], 0, u[1], 0], 2))
+  g.setIndex(up > 0 ? [0, 2, 1, 1, 2, 3] : [0, 1, 2, 1, 3, 2]); return g
+}
+function board(y0, inner, outer) {
+  const o = new THREE.Group(), b = slab(W + OVER + .2, H + 2 * OVER, TH, .7), up = y0 ? 1 : -1
+  b.position.set((W + OVER + .2) / 2, y0 ? -TH / 2 : TH / 2, 0); o.add(b)
+  const lining = new THREE.Mesh(sheetOn(up * .03, up, up < 0), new THREE.MeshStandardMaterial({ map: tex(inner), roughness: .9 })); lining.receiveShadow = true; o.add(lining)
+  const art = new THREE.Mesh(sheetOn(-up * (TH + .03), -up, up > 0), ink.clone()); art.material.map = tex(outer); art.receiveShadow = true; o.add(art)
+  scene.add(o); return { o, lining, art }
+}
+const front = board(0, 1, 0), backB = board(1, pages.length - 2, pages.length - 1)
+const spineL = T + 2 * TH, spine = slab(spineL, H + 2 * OVER, TH, .5); scene.add(spine)
+
+/* index tabs, glued to the first sheet of each section */
+const TU = [W - 3, W + 1, W + 3, W + 9]
+const flags = tabs.map((t, i) => {
+  const f = paper(TU, W - 1.6, W + 9), face = m => { const cv = sketch(254, 408, () => {}); paintTab(t, cv, m); return texture(cv) }
+  setMap(f.front, face(false)); setMap(f.back, face(true)); f.front.castShadow = true
+  return { ...f, leaf: Math.floor(t.at / 2), z: -H / 2 + 5 + i * 18.4 }
+})
+const outer = document.createElement('nav'); outer.setAttribute('aria-label', 'Sections'); outer.id = 'tabs'
+
+/* ================= desk and light ================= */
+const top = sketch(1024, 1024, (c, w) => {
+  c.fillStyle = '#d6d4cf'; c.fillRect(0, 0, w, w)
+  for (let i = 0; i < 260; i++) { // soft, worn patches, drawn wrapping round so the tile has no seam
+    const x = Math.random() * w, y = Math.random() * w, r = 40 + Math.random() * 150, a = Math.random() * .035
+    for (const dx of [-w, 0, w]) for (const dy of [-w, 0, w]) { const g = c.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r); g.addColorStop(0, i % 2 ? `rgba(255,255,255,${a})` : `rgba(90,80,70,${a})`); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, w, w) }
+  }
+  const d = c.getImageData(0, 0, w, w), a = d.data
+  for (let i = 0; i < a.length; i += 4) { const n = (Math.random() - .5) * 11; a[i] += n; a[i + 1] += n; a[i + 2] += n }
+  c.putImageData(d, 0, 0)
+})
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), new THREE.MeshStandardMaterial({ map: tile(texture(top), 5, 5), roughness: .95 }))
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground)
+/* soft contact shadow under the book */
+const soot = texture(sketch(256, 128, (c, w, h) => { c.filter = 'blur(7px)'; c.fillStyle = '#000'; c.fillRect(22, 22, w - 44, h - 44) }))
+const contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: soot, transparent: true, opacity: .42, depthWrite: false }))
+contact.rotation.x = -Math.PI / 2; contact.position.y = .05; scene.add(contact)
+
+scene.add(new THREE.HemisphereLight('#f4f7ff', '#d8cfc4', 1.55))
+const sun = new THREE.SpotLight('#fff3e2', 2.1, 0, .36, .6, 0)
+sun.position.set(-260, 520, -230); sun.target.position.set(0, 0, 0)
+sun.castShadow = true; sun.shadow.mapSize.set(coarse ? 1024 : 2048, coarse ? 1024 : 2048); sun.shadow.radius = 5; sun.shadow.normalBias = .35; sun.shadow.bias = -.0004
+sun.shadow.camera.near = 300; sun.shadow.camera.far = 1000
+sun.map = texture(sketch(512, 512, (c, w) => { // light through a window
+  c.fillStyle = '#c9c9c9'; c.fillRect(0, 0, w, w); c.filter = 'blur(9px)'; c.translate(w / 2, w / 2); c.rotate(.5); c.fillStyle = '#fff'
+  for (let y = -3; y < 3; y++) for (let x = -2; x < 2; x++) c.fillRect(x * 128 + 7, y * 100 + 6, 114, 88)
+}))
+scene.add(sun, sun.target)
+
+/* ================= state: s = leaves turned; side = which page a narrow screen looks at ================= */
+let s = 0, side = 1, single = false, busy = false, flights = [], ratio = 1
+const lerpAng = f => f * f * (3 - 2 * f)
+function pose() {
+  const lo = flights.length ? flights[0].lo : s, hi = flights.length ? flights.at(-1).hi : s
+  let turned = count(lo), f = lo > 0 ? 1 : 0, b = hi === last && !flights.length ? 1 : 0
+  for (const x of flights) { if (x.kind === 'front') f = x.t; else if (x.kind === 'back') b = x.t; else turned += x.t * (x.hi - x.lo) }
+  swell = f * f * (1 - b) * (1 - b)
+  const hL = turned / LEAVES * T, hR = T - hL
+  const L = curve(1, 0, hR, hL, 0), R = curve(0, 0, hR, hL, 0)
+  const l = Math.min(lo, last - 1), r = Math.max(hi, 1)
+  rest[0].o.visible = l > 1; if (l > 1) { shape(rest[0].g, L, -H / 2, H / 2); setMap(rest[0].back, tex(2 * l - 1)) }
+  rest[1].o.visible = r < last - 1; if (r < last - 1) { shape(rest[1].g, R, -H / 2, H / 2); setMap(rest[1].front, tex(2 * r)) }
+  block(blocks[0], L, hL); block(blocks[1], R, hR)
+
+  let k = 0
+  const fl = flights.filter(x => x.kind === 'paper')
+  for (const x of fl) {
+    const o = flyers[k]; x.eps = mix(fl.length - k, k + 1, x.t) * .06
+    x.lead = (x.fwd ? 1 : -1) * .62 * Math.sin(Math.PI * x.t) * (1.15 - (x.fwd ? x.t : 1 - x.t) * .9)
+    o.o.visible = true; shape(o.g, curve(x.t, x.lead, hR, hL, x.eps), -H / 2, H / 2)
+    setMap(o.front, tex(2 * x.lo)); setMap(o.back, tex(2 * x.hi - 1)); k++
+  }
+  for (; k < flyers.length; k++) flyers[k].o.visible = false
+  flags.forEach(g => {
+    const x = fl.find(x => x.lo <= g.leaf && g.leaf < x.hi)
+    const depth = (g.leaf - 1) / LEAVES
+    const t = x ? x.t : g.leaf < lo ? 1 : 0
+    const pts = x ? curve(t, x.lead, hR, hL, x.eps, TU) : t ? curve(1, 0, hR, Math.max(0, depth * T), .02, TU) : curve(0, 0, Math.max(0, (1 - depth) * T - .1), hL, .02, TU)
+    shape(g.g, pts, g.z, g.z + 17); g.pts = pts
+  })
+  const cover = (o, k) => { o.o.position.y = mix(TH + T + .3, TH, k) }
+  cover(front, lerpAng(f)); front.o.rotation.z = Math.PI * f
+  cover(backB, 1 - lerpAng(b)); backB.o.rotation.z = Math.PI * b
+  const q = f < 1 ? 1 - f : b, sg = f < 1 ? -1 : 1
+  spine.visible = q > 0 // under the pages when the book lies open
+  spine.rotation.z = Math.PI / 2 * q; spine.position.set(sg * TH * .42 * q, mix(TH * .45, spineL / 2, lerpAng(q)), 0)
+  const x0 = f < 1 ? mix(0, -W, f) : -W, x1 = b > 0 ? mix(W, 0, b) : W
+  contact.scale.set(((x1 - x0) + 16) * 1.12, (H + 14) * 1.25, 1); contact.position.x = (x0 + x1) / 2 + 2; contact.position.z = 2
+}
+
+/* ---- camera ---- */
+const aim = { x: W / 2, d: 600 }, eye = { x: W / 2, d: 600, px: 0, py: 0 }, want = { px: 0, py: 0 }
+const TILT = .27
+function look(e) {
+  const a = TILT + e.py * .035, b = e.px * .045
+  cam.position.set(e.x + Math.sin(b) * e.d, Math.cos(a) * Math.cos(b) * e.d, Math.sin(a) * e.d + 3)
+  cam.up.set(0, 0, -1); cam.lookAt(e.x, 0, 3); cam.updateMatrixWorld()
+}
+const v3 = new THREE.Vector3(), project = (x, y, z) => { v3.set(x, y, z).project(cam); return [(v3.x + 1) / 2 * innerWidth, (1 - v3.y) / 2 * innerHeight] }
+function frame() {
+  const Wd = innerWidth, Hd = innerHeight, half = single ? W / 2 + 3 : W + 11
+  let a = 200, b = 2400
+  for (let i = 0; i < 24; i++) { // step back until the book fits
+    const d = (a + b) / 2; look({ x: 0, d, px: 0, py: 0 })
+    const [x] = project(half, T, H / 2), [, y0] = project(0, T, -H / 2 - 3), [, y1] = project(0, 0, H / 2 + 3)
+    x > Wd - 8 || y0 < (single ? 62 : 22) || y1 > Hd - 62 ? a = d : b = d
+  }
+  aim.d = b; place()
+}
+function place() {
+  if (single) { if (s === 0) side = 1; if (s === last) side = 0 }
+  aim.x = s === 0 ? W / 2 : s === last ? -W / 2 : single ? (side ? W / 2 : -W / 2) : 0
+  if (calm.matches) { eye.x = aim.x; eye.d = aim.d }
+  wake()
+}
+
+/* ---- real buttons and links over the printed ones ---- */
+let areas = []
+const sideNow = i => i % 2 ? 0 : 1
+function areasFor(i) {
+  if (i === 0 || i < 0 || i >= pages.length) return
+  const left = i % 2 === 1, flat = i === 1 || i === pages.length - 2
+  for (const h of pages[i].hot) {
+    let e
+    if (h.href) { e = document.createElement('a'); e.href = h.href; if (!h.href.startsWith('mailto')) e.target = '_blank'; e.rel = 'noopener' }
+    else { e = document.createElement('button'); if (h.go !== undefined) e.onclick = () => goPage(h.go); else { e.className = 'piece'; e.dataset.lift = h.lift } }
+    e.setAttribute('aria-label', h.label); e.draggable = false
+    if (h.dup) { e.tabIndex = -1; e.setAttribute('aria-hidden', 'true') }
+    const hs = (left ? count(s) : LEAVES - count(s)) / LEAVES * T
+    const X = u => left ? -(W - u) : u, Y = u => flat ? TH : lie(Math.abs(X(u)), hs)
+    areas.push({ e, c: [[X(h.x), Y(h.x), h.y - H / 2], [X(h.x + h.w), Y(h.x + h.w), h.y - H / 2], [X(h.x), Y(h.x), h.y + h.h - H / 2], [X(h.x + h.w), Y(h.x + h.w), h.y + h.h - H / 2]] })
+    hot.append(e)
+  }
+}
+const tabButtons = tabs.map((t, i) => { const b = document.createElement('button'); b.setAttribute('aria-label', t.title); b.onclick = () => goPage(t.at); outer.append(b); return b })
+const bar = $('index')
+bar.append(...tabs.map(t => { const b = document.createElement('button'); b.textContent = t.title; b.style.setProperty('--c', t.col); b.onclick = () => goPage(t.at); return b }))
+function lay() {
+  const box = (e, cs) => {
+    const q = cs.map(c => project(...c)), xs = q.map(p => p[0]), ys = q.map(p => p[1]), x = Math.min(...xs), y = Math.min(...ys)
+    e.style.cssText = `left:${x}px;top:${y}px;width:${Math.max(...xs) - x}px;height:${Math.max(...ys) - y}px`
+  }
+  for (const a of areas) box(a.e, a.c)
+  flags.forEach((g, i) => { const [a, b] = [g.pts[1], g.pts[3]]; box(tabButtons[i], [[a[0], a[1], g.z], [b[0], b[1], g.z + 17]]); tabButtons[i].style.position = 'absolute' })
+}
+
 function settle() {
-  put(halves[0], 2 * s - 1); put(halves[1], 2 * s); air.replaceChildren(); air.className = ''
-  $('bl').style.visibility = s ? '' : 'hidden'; $('br').style.visibility = s < last ? '' : 'hidden'
-  $('bl').style.setProperty('--e', Math.round(s / last * 6) + 'px'); $('br').style.setProperty('--e', Math.round((1 - s / last) * 6) + 'px')
-  place()
-  const sec = pages[Math.min(2 * s + (s === last ? -1 : 0), pages.length - 1)]?.sec || pages[2 * s - 1]?.sec
+  flights = []; areas = []; const focused = hot.contains(document.activeElement) && !outer.contains(document.activeElement)
+  hot.replaceChildren(outer); outer.hidden = single
+  if (s < last) areasFor(2 * s); if (s > 0) areasFor(2 * s - 1)
+  if (focused) $('next').focus({ preventScroll: true })
+  const sec = pages[Math.min(2 * s, pages.length - 1)]?.sec || pages[2 * s - 1]?.sec
   $('where').textContent = s === 0 ? 'Open the book' : s === last ? 'The end' : sec || 'Contents'
   $('prev').disabled = s === 0; $('next').disabled = s === last
-  tabs.forEach((b, i) => {
-    b.className = 2 * s - 1 >= starts[i].at ? 'behind' : 'ahead'
-    const on = starts[i].name === sec
-    for (const n of [b, index.children[i]]) on ? n.setAttribute('aria-current', 'true') : n.removeAttribute('aria-current')
-  })
-  const stop = stops.find(t => t.name === sec)
+  tabs.forEach((t, i) => { for (const n of [tabButtons[i], bar.children[i]]) t.title === sec ? n.setAttribute('aria-current', 'true') : n.removeAttribute('aria-current') })
+  const stop = s > 0 && s < last && stops.find(t => t.title === sec)
   try { history.replaceState(null, '', stop ? '#' + stop.slug : location.pathname + location.search) } catch {}
-  for (let i = 2 * s - 5; i < 2 * s + 6; i++) for (const m of (pages[i]?.html || '').matchAll(/<img src="([^"]+)"/g)) new Image().src = m[1].replace(/&#(\d+);/g, (_, c) => String.fromCharCode(c))
+  place(); trim(); preload(s)
 }
 
-/* ---- a sheet of paper: nested strips, each bent a little more than the last ---- */
-function sheet(from, to) {
-  const fwd = to > from, lo = Math.min(from, to), hi = Math.max(from, to)
-  const F = pageHTML(2 * lo), B = pageHTML(2 * hi - 1)
-  const hard = lo === 0 || hi === last, N = hard ? 1 : 8, w = P / N
-  air.innerHTML = '<div class="cast l"></div><div class="cast r"></div>'
-  const strips = []
-  let host = air
-  for (let i = 0; i < N; i++) {
-    const d = document.createElement('div')
-    d.className = 'strip' + (hard ? ' hard' : '')
-    d.style.cssText = `left:${i ? w : P}px;width:${w}px`
-    d.innerHTML = `<div class="face">${F}<div class="shade"></div></div><div class="face b">${B}<div class="shade"></div></div>`
-    const [f, b] = d.children
-    f.firstChild.style.left = -i * w + 'px'; b.firstChild.style.left = -(P - (i + 1) * w) + 'px'
-    if (N > 1) { f.style.right = i < N - 1 ? '-.6px' : 0; b.style.left = i < N - 1 ? '-.6px' : 0 }
-    host.append(d); host = d
-    strips.push({ d, a: f.lastChild, b: b.lastChild })
-  }
-  const [cl, cr] = air.children
-  const draw = t => {
-    const curl = hard ? 0 : 75 * Math.sin(Math.PI * t), base = -180 * t
-    let prev = 0
-    strips.forEach((q, i) => {
-      const k = N > 1 ? i / (N - 1) - .5 : 0
-      const a = Math.max(-180, Math.min(0, base - (fwd ? 1 : -1) * k * curl))
-      q.d.style.transform = `rotateY(${a - prev}deg)`; prev = a
-      const lean = Math.sin(-a * Math.PI / 180)
-      q.a.style.opacity = lean * .2; q.b.style.opacity = lean * .28
-    })
-    cr.style.opacity = t < .5 ? Math.sin(Math.PI * t) * .55 : (1 - t) * .8
-    cl.style.opacity = t > .5 ? Math.sin(Math.PI * t) * .55 : t * .5
-  }
-  draw(fwd ? 0 : 1)
-  if (fwd) { put(halves[1], 2 * to); if (to === last) $('br').style.visibility = 'hidden' }
-  else { put(halves[0], 2 * to - 1); if (to === 0) $('bl').style.visibility = 'hidden' }
-  return draw
+/* ---- turning ---- */
+function leaves(from, to) { // split the leaves between two openings into at most a few flights
+  const lo = Math.min(from, to), hi = Math.max(from, to), fwd = to > from, out = []
+  let a = lo, b = hi
+  if (a === 0) { out.push({ kind: 'front', lo: 0, hi: 1 }); a = 1 }
+  const end = b === last; if (end) b = last - 1
+  const n = Math.min(flyers.length, b - a)
+  for (let i = 0; i < n; i++) out.push({ kind: 'paper', lo: a + Math.round((b - a) * i / n), hi: a + Math.round((b - a) * (i + 1) / n) })
+  if (end) out.push({ kind: 'back', lo: last - 1, hi: last })
+  return out.map(x => ({ ...x, fwd, t: fwd ? 0 : 1 }))
 }
-const run = (draw, a, b, ms, ease) => new Promise(done => {
-  const t0 = performance.now()
-  const step = now => {
-    const k = Math.min(1, Math.max(0, (now - t0) / ms))
-    draw(a + (b - a) * ease(k)); k < 1 ? requestAnimationFrame(step) : done()
-  }
-  requestAnimationFrame(step)
-})
-const soft = k => k < .5 ? 2 * k * k : 1 - (2 - 2 * k) ** 2 / 2, out = k => 1 - (1 - k) ** 3, even = k => k
-
-async function go(to, look) {
-  to = Math.max(0, Math.min(last, to))
+const soft = k => k < .5 ? 2 * k * k : 1 - (2 - 2 * k) ** 2 / 2, out = k => 1 - (1 - k) ** 3
+const run = (ms, f) => new Promise(done => { const t0 = performance.now(); const step = now => { const t = Math.max(0, now - t0); f(t); wake(); t < ms ? requestAnimationFrame(step) : done() }; requestAnimationFrame(step) })
+async function go(to, sd) {
+  to = clamp(to, 0, last)
   if (busy) return
-  if (look !== undefined) side = look
+  if (sd !== undefined) side = sd
   if (to === s) return place()
   if (calm.matches) { s = to; return settle() }
-  busy = true
-  const dir = Math.sign(to - s), n = Math.min(6, Math.abs(to - s)), from = s
-  for (let i = 1; i <= n; i++) {
-    const nxt = i === n ? to : from + dir * Math.max(i, Math.round(Math.abs(to - from) * i / n))
-    const draw = sheet(s, nxt), old = s
-    s = nxt; place()
-    await run(draw, dir > 0 ? 0 : 1, dir > 0 ? 1 : 0, n === 1 ? (old === 0 || nxt === last || nxt === 0 ? 900 : 750) : i === n ? 420 : 150, n === 1 ? soft : i === n ? out : even)
-    settle()
-  }
-  busy = false
+  busy = true; clearTimeout(idle); hot.replaceChildren(); areas = []
+  const list = leaves(s, to), order = to > s ? list : [...list].reverse()
+  // have the first and last pictures ready, but never wait long
+  await Promise.race([Promise.all([2 * to, 2 * to - 1].flatMap(i => pages[i]?.src || []).map(load)), new Promise(r => setTimeout(r, 500))])
+  let at = 0; const many = list.length > 1
+  for (const x of order) { x.at = at; x.ms = x.kind === 'paper' ? (many ? 620 : 850) : 1000; at += x.kind === 'paper' ? 85 : 420 }
+  flights = list; s = to; place()
+  await run(Math.max(...list.map(x => x.at + x.ms)), t => { for (const x of list) { const k = soft(clamp((t - x.at) / x.ms)); x.t = x.fwd ? k : 1 - k } })
+  settle(); busy = false
 }
-const goPage = i => go(Math.ceil(i / 2), i % 2 ? 0 : 1)
-const next = () => { if (busy) return; if (one && side === 0 && s < last) { side = 1; place() } else if (s < last) go(s + 1, 0) }
-const prev = () => { if (busy) return; if (one && side === 1 && s > 0) { side = 0; place() } else if (s > 0) go(s - 1, 1) }
+const goPage = i => go(Math.ceil(i / 2), sideNow(i))
+const next = () => { if (busy) return; if (single && side === 0 && s < last) { side = 1; place() } else if (s < last) go(s + 1, 0) }
+const prev = () => { if (busy) return; if (single && side === 1 && s > 0) { side = 0; place() } else if (s > 0) go(s - 1, 1) }
 $('next').onclick = next; $('prev').onclick = prev
 
 /* ---- drag a page ---- */
+const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -TH), hit = new THREE.Vector3()
+function worldX(e) { ray.setFromCamera({ x: e.clientX / innerWidth * 2 - 1, y: 1 - e.clientY / innerHeight * 2 }, cam); return ray.ray.intersectPlane(plane, hit) ? hit.x : 0 }
 let g = null, dragged = false
-book.addEventListener('pointerdown', e => {
-  dragged = false
-  if (busy || e.button || !e.isPrimary || e.target.closest('#tabs')) return
-  g = { x: e.clientX, id: e.pointerId, t: performance.now() }
-})
+desk.addEventListener('pointerdown', e => { dragged = false; if (busy || e.button || !e.isPrimary) return; g = { x: e.clientX, w: worldX(e), id: e.pointerId, t: performance.now() } })
 addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse' && !calm.matches) { want.px = e.clientX / innerWidth * 2 - 1; want.py = e.clientY / innerHeight * 2 - 1; wake() }
   if (!g || e.pointerId !== g.id) return
   const dx = e.clientX - g.x
   if (!g.on) {
     if (Math.abs(dx) < 8) return
-    g.on = dragged = true; g.fwd = dx < 0
-    book.setPointerCapture(g.id); book.classList.add('drag')
+    g.on = dragged = true; g.fwd = dx < 0; desk.setPointerCapture(g.id); desk.classList.add('drag')
     const to = s + (g.fwd ? 1 : -1)
-    if (to < 0 || to > last || calm.matches || (one && side === (g.fwd ? 0 : 1))) g.pan = true
-    else { busy = true; g.to = to; g.draw = sheet(s, to) }
+    if (to < 0 || to > last || calm.matches || (single && side === (g.fwd ? 0 : 1))) g.pan = true
+    else { busy = true; clearTimeout(idle); g.to = to; flights = leaves(s, to); g.f = flights[0]; hot.replaceChildren(); areas = [] }
   }
   g.dx = dx
   if (!g.pan) {
-    const X = (g.fwd ? P : -P) + dx * (one ? 2 : 1.25)
-    g.v = Math.acos(Math.max(-1, Math.min(1, X / P))) / Math.PI
-    g.draw(g.v)
+    const X = (g.fwd ? W : -W) + (worldX(e) - g.w) * (single ? 2 : 1.2)
+    g.f.t = Math.acos(clamp(X / W, -1, 1)) / Math.PI; wake()
   }
 })
 async function drop(e) {
   if (!g || e.pointerId !== g.id) return
   const d = g; g = null
   if (!d.on) return
-  book.classList.remove('drag')
+  desk.classList.remove('drag')
   if (d.pan) { if (d.dx < -30) next(); else if (d.dx > 30) prev(); return }
-  const done = d.fwd ? d.v : 1 - d.v, quick = performance.now() - d.t < 280 && Math.abs(d.dx) > 30
-  const ok = e.type !== 'pointercancel' && (done > .33 || quick)
+  const done = d.fwd ? d.f.t : 1 - d.f.t, quick = performance.now() - d.t < 280 && Math.abs(d.dx) > 30
+  const ok = e.type !== 'pointercancel' && (done > .33 || quick), from = d.f.t, to = ok === d.fwd ? 1 : 0
   if (ok) { s = d.to; side = d.fwd ? 0 : 1; place() }
-  await run(d.draw, d.v, ok === d.fwd ? 1 : 0, 420, out)
+  await run(480, t => { d.f.t = mix(from, to, out(clamp(t / 480))) })
   settle(); busy = false
 }
 addEventListener('pointerup', drop); addEventListener('pointercancel', drop)
-book.addEventListener('click', e => {
-  if (dragged) { e.preventDefault(); e.stopPropagation(); return }
+desk.addEventListener('click', e => {
+  if (dragged) { dragged = false; e.preventDefault(); e.stopPropagation(); return }
   if (busy) return
-  const l = e.target.closest('[data-lift]'), j = e.target.closest('[data-go]')
+  const l = e.target.closest('[data-lift]')
   if (l) return lift(l)
-  if (j) return goPage(+j.dataset.go)
   if (e.target.closest('a,button')) return
-  e.clientX > book.getBoundingClientRect().left + P ? next() : prev()
+  worldX(e) > 0 || s === 0 ? next() : prev()
 }, true)
-book.addEventListener('dragstart', e => e.preventDefault())
+desk.addEventListener('dragstart', e => e.preventDefault())
 
 /* ---- lift a piece off the page, hold for the loupe ---- */
-const box = $('lift'), print = $('print'), loupe = $('loupe')
+const box = $('lift'), print = $('print'), loupe = $('loupe'), others = [desk, $('bar'), bar]
 let held = null
-const others = [$('desk'), $('bar'), index]
 async function lift(el) {
   const p = pieces[el.dataset.lift]
   print.src = p.src; print.alt = p.title || ''
   try { await print.decode() } catch {}
   if (held) return
-  const im = el.querySelector('img').getBoundingClientRect(), k = print.naturalWidth / print.naturalHeight || 1
-  const W = innerWidth - 40, H = innerHeight - 100, w = Math.min(W, H * k), h = w / k
-  const x = (innerWidth - w) / 2, y = (innerHeight - 40 - h) / 2
+  const im = el.getBoundingClientRect(), k = print.naturalWidth / print.naturalHeight || 1
+  const w = Math.min(innerWidth - 40, (innerHeight - 100) * k), h = w / k, x = (innerWidth - w) / 2, y = (innerHeight - 40 - h) / 2
   print.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px;transition:none`
-  const sc = Math.min(im.width / w, im.height / h)
-  const back = `translate(${im.left + (im.width - w * sc) / 2 - x}px,${im.top + (im.height - h * sc) / 2 - y}px) scale(${sc})`
+  const sc = Math.min(im.width / w, im.height / h), back = `translate(${im.left + (im.width - w * sc) / 2 - x}px,${im.top + (im.height - h * sc) / 2 - y}px) scale(${sc})`
   print.style.transform = back
   $('note').textContent = 'Press and hold for the loupe'
-  box.hidden = false; held = { el, back }
-  others.forEach(o => o.inert = true)
+  box.hidden = false; held = { el, back }; others.forEach(o => o.inert = true)
   print.offsetWidth; print.style.transition = ''; print.style.transform = 'none'; box.classList.add('up'); $('back').focus({ preventScroll: true })
 }
 function lower() {
   if (!held || held.off) return
-  held.off = true; loupe.style.display = 'none'
-  print.style.transform = held.back; box.classList.remove('up')
+  held.off = true; loupe.style.display = 'none'; print.style.transform = held.back; box.classList.remove('up')
   setTimeout(() => { box.hidden = true; others.forEach(o => o.inert = false); held.el.focus({ preventScroll: true }); held = null }, calm.matches ? 0 : 420)
 }
 let hold = 0, looked = false
-const look = e => {
-  const r = print.getBoundingClientRect(), z = Math.max(2, Math.min(4, print.naturalWidth / r.width))
-  const x = e.clientX - r.left, y = e.clientY - r.top
+const peer = e => {
+  const r = print.getBoundingClientRect(), z = clamp(print.naturalWidth / r.width, 2, 7), x = e.clientX - r.left, y = e.clientY - r.top
   loupe.style.cssText = `display:block;left:${e.clientX}px;top:${e.clientY - (e.pointerType === 'touch' ? 110 : 0)}px;background-image:url("${print.src}");background-size:${r.width * z}px ${r.height * z}px;background-position:${111 - x * z}px ${111 - y * z}px`
 }
-print.addEventListener('pointerdown', e => { looked = false; print.setPointerCapture(e.pointerId); hold = setTimeout(() => { looked = true; look(e) }, 160) })
-print.addEventListener('pointermove', e => { if (looked && e.buttons) look(e) })
+print.addEventListener('pointerdown', e => { looked = false; print.setPointerCapture(e.pointerId); hold = setTimeout(() => { looked = true; peer(e) }, 160) })
+print.addEventListener('pointermove', e => { if (looked && e.buttons) peer(e) })
 for (const n of ['pointerup', 'pointercancel']) print.addEventListener(n, () => { clearTimeout(hold); loupe.style.display = 'none' })
 print.addEventListener('contextmenu', e => e.preventDefault())
 box.addEventListener('click', e => { if (e.target === print && looked) { looked = false; return } lower() })
@@ -288,18 +434,25 @@ addEventListener('keydown', e => {
   else if (e.key === 'End') go(last, 0)
 })
 
-function size() {
-  const W = innerWidth, H = innerHeight
-  one = W / H < 1
-  document.body.classList.toggle('single', one)
-  const p = one ? Math.min(W - 36, (H - 146) * .75) : Math.min((W - 130) / 2, (H - 124) * .75)
-  P = Math.max(160, Math.floor(p / 8) * 8)
-  const st = document.documentElement.style
-  st.setProperty('--p', P + 'px'); st.setProperty('--h', Math.round(P / .75) + 'px'); st.setProperty('--u', P / 100 + 'px')
-  place()
+/* ---- draw only when something moves ---- */
+let ticking = false, before = 0
+function wake() { if (!ticking) { ticking = true; before = performance.now(); requestAnimationFrame(tick) } }
+function tick(now) {
+  const k = 1 - Math.exp(-Math.min(60, now - before) / 130); before = now
+  let moving = false
+  for (const [n, to] of [['x', aim.x], ['d', aim.d], ['px', want.px], ['py', want.py]]) {
+    if (Math.abs(to - eye[n]) > (n[0] === 'p' ? .002 : .03)) { eye[n] += (to - eye[n]) * k; moving = true } else eye[n] = to
+  }
+  look(eye); pose(); gl.render(scene, cam); if (!flights.length) lay()
+  ticking = false; if (moving) { ticking = true; requestAnimationFrame(tick) }
 }
-addEventListener('resize', () => { size(); if (held) lower() })
-const hash = () => { const t = stops.find(t => '#' + t.slug === location.hash); if (t) { s = Math.ceil(t.at / 2); side = 0; settle() } }
+function size() {
+  single = innerWidth / innerHeight < 1; document.body.classList.toggle('single', single); outer.hidden = single
+  gl.setPixelRatio(Math.min(2, devicePixelRatio)); gl.setSize(innerWidth, innerHeight, false)
+  cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); frame()
+}
+addEventListener('resize', () => { size(); eye.d = aim.d; if (held) lower() })
+const hash = () => { const t = stops.find(t => '#' + t.slug === location.hash); if (t) { s = Math.ceil(t.at / 2); side = sideNow(t.at); settle() } }
 addEventListener('hashchange', () => { if (!busy) hash() })
-size(); hash(); settle()
+size(); hash(); settle(); eye.x = aim.x; eye.d = aim.d
 }

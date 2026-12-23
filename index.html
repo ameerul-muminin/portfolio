@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Alif</title>
-<meta name="claude:search" content="A designer and developer portfolio shown as a physical book on a desk. Turn pages by dragging, clicking or arrow keys, jump with paper index tabs, and lift any piece off the page to look at it under a loupe. Red cloth cover, white paper, a small black figure who runs as the pages flip.">
+<meta name="claude:search" content="A designer and developer portfolio as a real 3D book: a wide, red cloth-bound architecture-style portfolio on a desk in window light. Turn pages by dragging, clicking or arrow keys, jump with coloured index tabs, and lift any piece off the page to look at it under a loupe. A small black figure runs in the corner as the pages flip.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Alif. Designer, builder, runner.">
 <link rel="icon" href="images/Favicon.png">
@@ -16,13 +16,10 @@ gtag('js', new Date()); gtag('config', 'G-50HTQMWW6B');
 </script>
 </head>
 <body>
-<main id="desk">
-  <div id="book" aria-label="Portfolio book">
-    <nav id="tabs" aria-label="Sections"></nav>
-    <div class="board" id="bl"></div><div class="board" id="br"></div>
-    <div class="half" id="left"></div><div class="half" id="right"></div>
-    <div id="air" inert aria-hidden="true"></div>
-  </div>
+<nav id="index" aria-label="Sections"></nav>
+<main id="desk" aria-label="Portfolio book">
+  <canvas id="gl" aria-hidden="true"></canvas>
+  <div id="hot"></div>
 </main>
 <div id="bar">
   <button id="prev" aria-label="Previous page">←</button>
@@ -38,6 +35,6 @@ gtag('js', new Date()); gtag('config', 'G-50HTQMWW6B');
 <noscript>Alif. Designer, builder, runner. See the work at <a href="https://www.behance.net/alifonly">Behance</a>.</noscript>
 <script src="content.js"></script>
 <script src="work.js"></script>
-<script src="book.js"></script>
+<script type="module" src="book.js"></script>
 </body>
 </html>
