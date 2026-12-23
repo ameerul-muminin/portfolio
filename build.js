@@ -17,15 +17,19 @@ function size(b) {
   }
   throw new Error('not a png, jpg, webp or gif')
 }
+const url = f => encodeURI(f).replace(/#/g, '%23').replace(/\?/g, '%3F')
+const name = f => path.parse(f).name.replace(/^\d+[\s._-]*/, '')
+const list = dir => fs.readdirSync(dir).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).flatMap(f => {
+  const at = path.posix.join(dir, f)
+  if (fs.statSync(at).isDirectory()) return [{ title: f.replace(/^\d+[\s._-]*/, ''), sheet: list(at) }]
+  if (!/\.(png|jpe?g|webp|gif)$/i.test(f)) return []
+  const [w, h] = size(fs.readFileSync(at))
+  return [{ src: url(at), title: name(f), w, h }]
+})
 const out = {}
 for (const dir of fs.readdirSync('work').sort()) {
   if (dir === 'code' || !fs.statSync('work/' + dir).isDirectory()) continue
-  out[dir] = fs.readdirSync('work/' + dir).filter(f => /\.(png|jpe?g|webp|gif)$/i.test(f))
-    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
-    .map(f => {
-      const [w, h] = size(fs.readFileSync(path.join('work', dir, f)))
-      return { src: encodeURI(`work/${dir}/${f}`).replace(/#/g, '%23').replace(/\?/g, '%3F'), title: path.parse(f).name.replace(/^\d+[\s._-]*/, ''), w, h }
-    })
+  out[dir] = list('work/' + dir)
   console.log(dir, out[dir].length)
 }
 fs.writeFileSync('work.js', '// Made by build.js. Do not edit.\nconst WORK = ' + JSON.stringify(out, null, 1) + '\n')

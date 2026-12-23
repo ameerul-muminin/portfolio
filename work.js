@@ -68,37 +68,186 @@ const WORK = {
    "h": 1500
   },
   {
-   "src": "work/1-posters/12%20Baishakhi%20contest.jpg",
+   "src": "work/1-posters/12%20Build%20from%20noise.jpg",
+   "title": "Build from noise",
+   "w": 1080,
+   "h": 1350
+  },
+  {
+   "src": "work/1-posters/13%20Baishakhi%20contest.jpg",
    "title": "Baishakhi contest",
    "w": 1200,
    "h": 1200
   },
   {
-   "src": "work/1-posters/13%20Independence%20Day%20contest.jpg",
+   "src": "work/1-posters/14%20Independence%20Day%20contest.jpg",
    "title": "Independence Day contest",
    "w": 1200,
    "h": 1200
   },
   {
-   "src": "work/1-posters/14%20National%20book%20exchange.jpg",
+   "src": "work/1-posters/15%20National%20book%20exchange.jpg",
    "title": "National book exchange",
    "w": 2000,
    "h": 1375
   },
   {
-   "src": "work/1-posters/15%20Prime%20NOW.jpg",
+   "title": "Book exchange, all the drafts",
+   "sheet": [
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/01.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    },
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/02.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    },
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/03.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    },
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/04.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    },
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/05.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    },
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/06.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    },
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/07.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    },
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/08.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    },
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/09.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    },
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/10.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    },
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/11.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    },
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/12.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    },
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/13.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    },
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/14.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    },
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/15.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    },
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/16.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    },
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/17.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    },
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/18.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    },
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/19.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    },
+    {
+     "src": "work/1-posters/16%20Book%20exchange,%20all%20the%20drafts/20.jpg",
+     "title": "",
+     "w": 1100,
+     "h": 757
+    }
+   ]
+  },
+  {
+   "src": "work/1-posters/17%20Book%20exchange,%20guest%20poster.jpg",
+   "title": "Book exchange, guest poster",
+   "w": 1100,
+   "h": 1600
+  },
+  {
+   "src": "work/1-posters/18%20Volunteer%20certificate.jpg",
+   "title": "Volunteer certificate",
+   "w": 1400,
+   "h": 990
+  },
+  {
+   "src": "work/1-posters/19%20Prime%20NOW.jpg",
    "title": "Prime NOW",
    "w": 2000,
    "h": 1125
   },
   {
-   "src": "work/1-posters/16%20Flowsurf%20posts.jpg",
+   "src": "work/1-posters/20%20Flowsurf%20posts.jpg",
    "title": "Flowsurf posts",
    "w": 1800,
    "h": 1800
   },
   {
-   "src": "work/1-posters/17%20A%20long%20way.jpg",
+   "src": "work/1-posters/21%20Slides%20on%20Dhaka's%20e-rickshaws.jpg",
+   "title": "Slides on Dhaka's e-rickshaws",
+   "w": 1920,
+   "h": 1080
+  },
+  {
+   "src": "work/1-posters/22%20A%20long%20way.jpg",
    "title": "A long way",
    "w": 1080,
    "h": 736
@@ -149,6 +298,36 @@ const WORK = {
    "title": "Flowsurf, laid out",
    "w": 1920,
    "h": 1080
+  },
+  {
+   "src": "work/4-web/05%20Flowsurf,%20night%20version.jpg",
+   "title": "Flowsurf, night version",
+   "w": 1280,
+   "h": 4542
+  },
+  {
+   "src": "work/4-web/06%20Flowsurf,%20colour%20version.jpg",
+   "title": "Flowsurf, colour version",
+   "w": 1130,
+   "h": 6000
+  },
+  {
+   "src": "work/4-web/07%20Flowsurf,%20about.jpg",
+   "title": "Flowsurf, about",
+   "w": 1280,
+   "h": 3230
+  },
+  {
+   "src": "work/4-web/08%20Flowsurf%20on%20paper.jpg",
+   "title": "Flowsurf on paper",
+   "w": 1200,
+   "h": 1600
+  },
+  {
+   "src": "work/4-web/09%20Flowsurf%20on%20paper,%20again.jpg",
+   "title": "Flowsurf on paper, again",
+   "w": 1200,
+   "h": 1600
   }
  ]
 }

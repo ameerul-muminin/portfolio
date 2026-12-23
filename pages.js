@@ -71,7 +71,7 @@ const isLeft = () => pages.length % 2 === 1
 
 function one(p, sec) {
   const r = p.w / p.h, left = isLeft(), lift = piece(p), label = p.title || sec
-  if (r < .35) { // a long web page, cut into columns
+  if (r < .4) { // a long web page, cut into columns
     let best = 0, n = 2
     for (const k of [2, 3, 4]) { const w = Math.min((W - 18 - (k - 1) * 3) / k, 84 * k * r); if (w > best + 2) { best = w; n = k } }
     const w = best, h = w / r / n, total = n * w + (n - 1) * 3, x = Math.max(9, (W - total) / 2 - 8)
@@ -81,7 +81,7 @@ function one(p, sec) {
     } })
   }
   if (r > 1.2) {
-    const w = Math.min(W - 18, 78 * r), h = w / r, x = (W - w) / 2, y = 8 + (78 - h) / 2
+    const w = Math.min(W - 18, 75 * r), h = w / r, x = (W - w) / 2, y = 8 + (75 - h) / 2
     return add({ sec, src: [p.src], hot: [{ x, y, w, h, lift, label }], draw(c) { print(c, p.src, x, y, w, h); caption(c, p.title, x + 3, y + h + 7.5, 90) } })
   }
   const h = r > .9 ? 82 : 86, w = h * r, x = r > .9 ? (left ? 9 : 13) : (left ? W - w - 26 : 26), y = 7
@@ -89,6 +89,16 @@ function one(p, sec) {
     print(c, p.src, x, y, w, h)
     if (r <= .9 && left) { c.textAlign = 'right'; caption(c, p.title, x - 4, 12, x - 10); c.textAlign = 'left' }
     else caption(c, p.title, x + w + 4, 12, W - x - w - 8)
+  } })
+}
+function grid(p, sec) { // a folder of pictures: all of them, small, on one page
+  const all = p.sheet.slice(0, 48), n = all.length, r = all.reduce((t, q) => t + q.w / q.h, 0) / n, G = 2.4, right = !isLeft()
+  let cols = 1, w = 0
+  for (let k = 1; k <= n; k++) { const rows = Math.ceil(n / k), v = Math.min((W - 18 - (k - 1) * G) / k, (76 - (rows - 1) * G) / rows * r); if (v > w) { w = v; cols = k } }
+  const h = w / r, x0 = right ? 10 : W - 10 - cols * w - (cols - 1) * G
+  const cell = i => ({ x: x0 + (i % cols) * (w + G), y: 7 + Math.floor(i / cols) * (h + G), w, h })
+  add({ sec, src: all.map(q => q.src), hot: all.map((q, i) => ({ ...cell(i), lift: piece(q), label: q.title || `${p.title}, ${i + 1}` })), draw(c) {
+    all.forEach((q, i) => { const e = cell(i); print(c, q.src, e.x, e.y, w, h, cover(q.src, r)) }); caption(c, p.title, x0 + 2, 93, 90)
   } })
 }
 function caption(c, t, x, y, w) { if (t) { c.fillStyle = INK; hand(c, 7.6); wrap(c, t, x, y, w, 6.6) } }
@@ -104,7 +114,7 @@ function across(p, sec) { // runs over both pages
 function layout(list, sec) {
   const wide = []
   for (const p of list) {
-    if (p.w / p.h > 2) wide.push(p); else one(p, sec)
+    if (p.sheet) grid(p, sec); else if (p.w / p.h > 2) wide.push(p); else one(p, sec)
     while (wide.length && isLeft()) across(wide.shift(), sec)
   }
   while (wide.length) { if (!isLeft()) add({ sec }); across(wide.shift(), sec) }

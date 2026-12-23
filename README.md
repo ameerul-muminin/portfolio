@@ -8,7 +8,7 @@ A wide, cloth-bound book on a desk, in 3D. Plain HTML, CSS and JavaScript with a
 2. Run `node build.js`.
 
 Files are ordered by name. `03 Night market.jpg` comes third and is captioned "Night market".
-Most pictures get a page. Very wide ones run across both pages, long web pages are cut into columns, and more than six photos also get a contact sheet. A section with no pictures is left out of the book.
+Most pictures get a page. Very wide ones run across both pages, long web pages are cut into columns, and more than six photos also get a contact sheet. A folder inside a section becomes one page with everything in it shown small, good for drafts. A section with no pictures is left out of the book.
 Code projects, links and the about text are in `content.js`.
 
 ## Look at it on your computer
