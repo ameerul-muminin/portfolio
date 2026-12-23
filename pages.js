@@ -1,6 +1,5 @@
 // What is printed in the book. Every page is drawn on a canvas, 4 wide by 3 high, in units of 1/100 page height.
 export const W = 400 / 3, H = 100
-export const COLORS = ['#f4d35e', '#f2bccb', '#a9cbd6', '#b3e6ae', '#c592c4']
 const INK = '#111', PAPER = '#fcfbf7', RED = '#ee4a2c', TAU = Math.PI * 2
 
 /* ---- images ---- */
@@ -131,12 +130,11 @@ const contents = add({})
 for (const [key, title] of Object.entries(sections)) {
   const list = key === 'code' ? projects : WORK[key] || []
   if (!list.length) continue
-  const col = COLORS[tabs.length % COLORS.length]
-  const n = add({ sec: title, bg: col, draw(c) {
+  const n = add({ sec: title, draw(c) {
     c.fillStyle = INK; font(c, 10, 800)
     const s = Math.min(46, 10 * (W - 16) / c.measureText(title).width); font(c, s, 800); c.fillText(title, 7, 84)
   }, plain: true })
-  tabs.push({ title, slug: title.toLowerCase(), at: n, col })
+  tabs.push({ title, slug: title.toLowerCase(), at: n })
   if (key === 'code') for (const p of projects) {
     const lift = piece({ src: p.img, title: p.name })
     add({ sec: title, src: [p.img], hot: [{ x: 9, y: 9, w: 115, h: 54, lift, label: p.name }, { x: 62, y: 87.5, w: 28, h: 7, href: p.url, label: `See the code of ${p.name}` }], draw(c) {
@@ -216,9 +214,9 @@ export function paint(i, cv) {
   if (!p.plain && i > 2) { font(c, 2.8, 600); c.textAlign = right ? 'right' : 'left'; c.fillText(i, right ? W - 16 : 5, 95.5); c.textAlign = 'left' }
   if (right && !p.noman && i < pages.length - 2) runner(c, i / 2, W - 14, 84, 13)
 }
-/* a coloured index tab, 10.6 wide by 17 high, lettered near its outer edge */
+/* a paper index tab, 8.6 wide by 13 high, lettered near its outer edge */
 export function paintTab(t, cv, mirror) {
-  const c = cv.getContext('2d'), k = cv.height / 17
-  c.setTransform(k, 0, 0, k, 0, 0); c.fillStyle = t.col; c.fillRect(0, 0, 11, 17)
-  c.translate(mirror ? 2.9 : 7.7, 8.5); c.rotate(Math.PI / 2); c.fillStyle = INK; font(c, 3.3, 700); c.textAlign = 'center'; c.fillText(t.title, 0, 1.1)
+  const c = cv.getContext('2d'), k = cv.height / 13
+  c.setTransform(k, 0, 0, k, 0, 0); c.fillStyle = PAPER; c.fillRect(0, 0, 9, 13)
+  c.translate(mirror ? 1.9 : 6.7, 6.5); c.rotate(Math.PI / 2); c.fillStyle = INK; font(c, 2.9, 600); c.textAlign = 'center'; c.fillText(t.title, 0, 1.1)
 }

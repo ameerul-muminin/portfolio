@@ -166,11 +166,11 @@ const front = board(0, 1, 0), backB = board(1, pages.length - 2, pages.length - 
 const spineL = T + 2 * TH, spine = slab(spineL, H + 2 * OVER, TH, .5); scene.add(spine)
 
 /* index tabs, glued to the first sheet of each section */
-const TU = [W - 3, W + 1, W + 3, W + 9]
+const TU = [W - 3, W + 1, W + 3, W + 7]
 const flags = tabs.map((t, i) => {
-  const f = paper(TU, W - 1.6, W + 9), face = m => { const cv = sketch(254, 408, () => {}); paintTab(t, cv, m); return texture(cv) }
+  const f = paper(TU, W - 1.6, W + 7), face = m => { const cv = sketch(270, 408, () => {}); paintTab(t, cv, m); return texture(cv) }
   setMap(f.front, face(false)); setMap(f.back, face(true)); f.front.castShadow = true
-  return { ...f, leaf: Math.floor(t.at / 2), z: -H / 2 + 5 + i * 18.4 }
+  return { ...f, leaf: Math.floor(t.at / 2), z: -H / 2 + 6 + i * 14 }
 })
 const outer = document.createElement('nav'); outer.setAttribute('aria-label', 'Sections'); outer.id = 'tabs'
 
@@ -232,7 +232,7 @@ function pose() {
     const depth = (g.leaf - 1) / LEAVES
     const t = x ? x.t : g.leaf < lo ? 1 : 0
     const pts = x ? curve(t, x.lead, hR, hL, x.eps, TU) : t ? curve(1, 0, hR, Math.max(0, depth * T), .02, TU) : curve(0, 0, Math.max(0, (1 - depth) * T - .1), hL, .02, TU)
-    shape(g.g, pts, g.z, g.z + 17); g.pts = pts
+    shape(g.g, pts, g.z, g.z + 13); g.pts = pts
   })
   const cover = (o, k) => { o.o.position.y = mix(TH + T + .3, TH, k) }
   cover(front, lerpAng(f)); front.o.rotation.z = Math.PI * f
@@ -254,7 +254,7 @@ function look(e) {
 }
 const v3 = new THREE.Vector3(), project = (x, y, z) => { v3.set(x, y, z).project(cam); return [(v3.x + 1) / 2 * innerWidth, (1 - v3.y) / 2 * innerHeight] }
 function frame() {
-  const Wd = innerWidth, Hd = innerHeight, half = single ? W / 2 + 3 : W + 11
+  const Wd = innerWidth, Hd = innerHeight, half = single ? W / 2 + 3 : W + 9
   let a = 200, b = 2400
   for (let i = 0; i < 24; i++) { // step back until the book fits
     const d = (a + b) / 2; look({ x: 0, d, px: 0, py: 0 })
@@ -290,14 +290,14 @@ function areasFor(i) {
 }
 const tabButtons = tabs.map((t, i) => { const b = document.createElement('button'); b.setAttribute('aria-label', t.title); b.onclick = () => goPage(t.at); outer.append(b); return b })
 const bar = $('index')
-bar.append(...tabs.map(t => { const b = document.createElement('button'); b.textContent = t.title; b.style.setProperty('--c', t.col); b.onclick = () => goPage(t.at); return b }))
+bar.append(...tabs.map(t => { const b = document.createElement('button'); b.textContent = t.title; b.onclick = () => goPage(t.at); return b }))
 function lay() {
   const box = (e, cs) => {
     const q = cs.map(c => project(...c)), xs = q.map(p => p[0]), ys = q.map(p => p[1]), x = Math.min(...xs), y = Math.min(...ys)
     e.style.cssText = `left:${x}px;top:${y}px;width:${Math.max(...xs) - x}px;height:${Math.max(...ys) - y}px`
   }
   for (const a of areas) box(a.e, a.c)
-  flags.forEach((g, i) => { const [a, b] = [g.pts[1], g.pts[3]]; box(tabButtons[i], [[a[0], a[1], g.z], [b[0], b[1], g.z + 17]]); tabButtons[i].style.position = 'absolute' })
+  flags.forEach((g, i) => { const [a, b] = [g.pts[1], g.pts[3]]; box(tabButtons[i], [[a[0], a[1], g.z], [b[0], b[1], g.z + 13]]); tabButtons[i].style.position = 'absolute' })
 }
 
 function settle() {
