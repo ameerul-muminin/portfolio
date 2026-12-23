@@ -11,6 +11,10 @@ Files are ordered by name. `03 Night market.jpg` comes third and is captioned "N
 Most pictures get a page. Very wide ones run across both pages, long web pages are cut into columns, and more than six photos also get a contact sheet. A folder inside a section becomes one page with everything in it shown small, good for drafts. A section with no pictures is left out of the book.
 Code projects, links and the about text are in `content.js`.
 
+## Turning pages
+
+Click or drag for one page. Hold a page, an arrow or an arrow key and the sheets keep coming, which makes the man in the corner run. He is drawn by `runner` in `pages.js`, one step per sheet.
+
 ## Look at it on your computer
 
 Opening `index.html` directly will not work; browsers need a small server. Run `python3 -m http.server` in this folder and open http://localhost:8000.

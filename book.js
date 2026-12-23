@@ -53,8 +53,32 @@ function tex(i) {
   const cv = document.createElement('canvas'); cv.width = RES; cv.height = RES * .75
   paint(i, cv); e = { t: texture(cv), cv }; cache.set(i, e)
   const waits = (pages[i]?.src || []).map(load)
-  if (waits.length) Promise.all(waits).then(() => { if (cache.get(i) !== e) return; paint(i, cv); e.t.needsUpdate = true; wake() })
+  e.done = !waits.length
+  if (waits.length) Promise.all(waits).then(() => { if (cache.get(i) !== e) return; paint(i, cv); e.done = true; e.t.needsUpdate = true; wake() })
   return e.t
+}
+/* small prints of every page, kept ready so sheets can stream past without waiting */
+const small = new Map()
+let quick = false
+function proof(i) {
+  let e = small.get(i); if (e) return e
+  const cv = document.createElement('canvas'); cv.width = coarse ? 600 : 800; cv.height = cv.width * .75
+  paint(i, cv); e = { t: texture(cv), done: !pages[i]?.src.length }; small.set(i, e)
+  if (!e.done) e.wait = Promise.all(pages[i].src.map(load)).then(() => { paint(i, cv); e.done = e.t.needsUpdate = true; wake() })
+  return e
+}
+function pick(i) {
+  if (quick) return cache.get(i)?.done ? tex(i) : proof(i).t
+  const t = tex(i); return !cache.get(i).done && small.get(i)?.done ? small.get(i).t : t
+}
+let proofing = false
+async function proofs() { // one page at a time, nearest first, while nothing moves
+  if (proofing || calm.matches) return
+  proofing = true
+  for (let k = 2; k < pages.length - 1; k++) {
+    await new Promise(r => setTimeout(r, 40)); while (busy) await new Promise(r => setTimeout(r, 200))
+    const e = proof(k); gl.initTexture(e.t); await e.wait
+  }
 }
 function trim() {
   const used = new Set(); scene.traverse(o => o.material?.map && o.visible && used.add(o.material.map))
@@ -124,7 +148,7 @@ const setMap = (m, t) => { if (m.material.map !== t) { const had = !!m.material.
 
 const rest = [paper(U, 0, W), paper(U, 0, W)] // left, right
 rest[0].front.visible = false; rest[1].back.visible = false
-const flyers = Array.from({ length: 7 }, () => { const f = paper(U, 0, W); f.front.castShadow = true; f.o.visible = false; for (const m of [f.front, f.back]) m.material.emissive.set('#4a443c'); return f }) // light comes through a lifted sheet
+const flyers = Array.from({ length: 10 }, () => { const f = paper(U, 0, W); f.front.castShadow = true; f.o.visible = false; for (const m of [f.front, f.back]) m.material.emissive.set('#4a443c'); return f }) // light comes through a lifted sheet
 
 /* the block of sheets under each open page: front edge and fore-edge */
 edge.shadowSide = THREE.DoubleSide
@@ -214,8 +238,8 @@ function pose() {
   const hL = turned / LEAVES * T, hR = T - hL
   const L = curve(1, 0, hR, hL, 0), R = curve(0, 0, hR, hL, 0)
   const l = Math.min(lo, last - 1), r = Math.max(hi, 1)
-  rest[0].o.visible = l > 1; if (l > 1) { shape(rest[0].g, L, -H / 2, H / 2); setMap(rest[0].back, tex(2 * l - 1)) }
-  rest[1].o.visible = r < last - 1; if (r < last - 1) { shape(rest[1].g, R, -H / 2, H / 2); setMap(rest[1].front, tex(2 * r)) }
+  rest[0].o.visible = l > 1; if (l > 1) { shape(rest[0].g, L, -H / 2, H / 2); setMap(rest[0].back, pick(2 * l - 1)) }
+  rest[1].o.visible = r < last - 1; if (r < last - 1) { shape(rest[1].g, R, -H / 2, H / 2); setMap(rest[1].front, pick(2 * r)) }
   block(blocks[0], L, hL); block(blocks[1], R, hR)
 
   let k = 0
@@ -224,7 +248,7 @@ function pose() {
     const o = flyers[k]; x.eps = mix(fl.length - k, k + 1, x.t) * .06
     x.lead = (x.fwd ? 1 : -1) * .62 * Math.sin(Math.PI * x.t) * (1.15 - (x.fwd ? x.t : 1 - x.t) * .9)
     o.o.visible = true; shape(o.g, curve(x.t, x.lead, hR, hL, x.eps), -H / 2, H / 2)
-    setMap(o.front, tex(2 * x.lo)); setMap(o.back, tex(2 * x.hi - 1)); k++
+    setMap(o.front, pick(2 * x.lo)); setMap(o.back, pick(2 * x.hi - 1)); k++
   }
   for (; k < flyers.length; k++) flyers[k].o.visible = false
   flags.forEach(g => {
@@ -311,58 +335,110 @@ function settle() {
   tabs.forEach((t, i) => { for (const n of [tabButtons[i], bar.children[i]]) t.title === sec ? n.setAttribute('aria-current', 'true') : n.removeAttribute('aria-current') })
   const stop = s > 0 && s < last && stops.find(t => t.title === sec)
   try { history.replaceState(null, '', stop ? '#' + stop.slug : location.pathname + location.search) } catch {}
-  place(); trim(); preload(s)
+  place(); trim(); preload(s); if (s) proofs()
 }
 
 /* ---- turning ---- */
-function leaves(from, to) { // split the leaves between two openings into at most a few flights
-  const lo = Math.min(from, to), hi = Math.max(from, to), fwd = to > from, out = []
-  let a = lo, b = hi
-  if (a === 0) { out.push({ kind: 'front', lo: 0, hi: 1 }); a = 1 }
-  const end = b === last; if (end) b = last - 1
-  const n = Math.min(flyers.length, b - a)
-  for (let i = 0; i < n; i++) out.push({ kind: 'paper', lo: a + Math.round((b - a) * i / n), hi: a + Math.round((b - a) * (i + 1) / n) })
-  if (end) out.push({ kind: 'back', lo: last - 1, hi: last })
-  return out.map(x => ({ ...x, fwd, t: fwd ? 0 : 1 }))
+function leaf(from, to) { // the one flight between two neighbouring openings
+  const lo = Math.min(from, to), fwd = to > from
+  return { kind: lo === 0 ? 'front' : lo === last - 1 ? 'back' : 'paper', lo, hi: lo + 1, fwd, t: fwd ? 0 : 1 }
 }
-const soft = k => k < .5 ? 2 * k * k : 1 - (2 - 2 * k) ** 2 / 2, out = k => 1 - (1 - k) ** 3
+const soft = k => k < .5 ? 2 * k * k : 1 - (2 - 2 * k) ** 2 / 2, out = k => 1 - (1 - k) ** 3, spring = k => 1 - (1 - k) ** 1.7 // a sheet let go by a thumb jumps
 const run = (ms, f) => new Promise(done => { const t0 = performance.now(); const step = now => { const t = Math.max(0, now - t0); f(t); wake(); t < ms ? requestAnimationFrame(step) : done() }; requestAnimationFrame(step) })
+/* One loop sends every sheet, one leaf at a time. It runs until the goal is reached, or for as long as a thumb holds the book. */
+let thumb = 0, goal = 0, flowing = false
+const room = d => d > 0 ? s < last - 1 : s > 1 // a held flip stops before it shuts the book
+async function flow(slow) {
+  busy = flowing = true; clearTimeout(idle); hot.replaceChildren(); areas = []
+  flights = []; quick = !slow
+  let due = 0, sent = 0, dir = 0
+  const order = [], far = Math.abs(goal - s)
+  await new Promise(done => {
+    const step = now => {
+      if (thumb && !room(thumb) && s !== 0 && s !== last) thumb = 0
+      if (thumb) { if (!flights.length || thumb === dir) goal = s + thumb } // a thumb that changes its mind waits for the sheets in the air
+      const d = Math.sign(goal - s)
+      if (thumb || far > 1 || sent) quick = true
+      if (d && now >= due && (d === dir || !flights.length) && order.filter(x => x.kind === 'paper').length < flyers.length) {
+        dir = d
+        const lo = d > 0 ? s : s - 1, kind = lo === 0 ? 'front' : lo === last - 1 ? 'back' : 'paper', one = kind === 'paper' && !quick
+        const x = { kind, lo, hi: lo + 1, fwd: d > 0, t: d > 0 ? 0 : 1, p: 0, t0: now, ms: kind !== 'paper' ? 1000 : one ? 850 : 560, ease: kind !== 'paper' || one ? soft : spring }
+        order.push(x); d > 0 ? flights.push(x) : flights.unshift(x)
+        const gap = kind !== 'paper' ? 420 : thumb ? Math.max(92, 190 - sent * 16) : clamp(1500 / far, 60, 120)
+        due = now + gap; sent++; s += d
+        place()
+      }
+      if (thumb) goal = s
+      let ahead = 9
+      for (const x of order) { // no sheet overtakes the one before it
+        x.p = Math.min(x.ease(clamp((now - x.t0) / x.ms)), ahead >= 1 ? 1 : Math.max(0, ahead - .03)); ahead = x.p; x.t = x.fwd ? x.p : 1 - x.p
+      }
+      while (order.length > 1 && order[0].p >= 1) { const x = order.shift(); flights.splice(flights.indexOf(x), 1) }
+      wake()
+      if (order.length === 1 && order[0].p >= 1) { order.length = 0; if (goal === s && !thumb) return done(); flights = [] }
+      requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  })
+  settle(); busy = flowing = quick = false; wake()
+}
 async function go(to, sd) {
   to = clamp(to, 0, last)
   if (busy) return
   if (sd !== undefined) side = sd
   if (to === s) return place()
   if (calm.matches) { s = to; return settle() }
-  busy = true; clearTimeout(idle); hot.replaceChildren(); areas = []
-  const list = leaves(s, to), order = to > s ? list : [...list].reverse()
+  busy = true
   // have the first and last pictures ready, but never wait long
-  await Promise.race([Promise.all([2 * to, 2 * to - 1].flatMap(i => pages[i]?.src || []).map(load)), new Promise(r => setTimeout(r, 500))])
-  let at = 0; const many = list.length > 1
-  for (const x of order) { x.at = at; x.ms = x.kind === 'paper' ? (many ? 620 : 850) : 1000; at += x.kind === 'paper' ? 85 : 420 }
-  flights = list; s = to; place()
-  await run(Math.max(...list.map(x => x.at + x.ms)), t => { for (const x of list) { const k = soft(clamp((t - x.at) / x.ms)); x.t = x.fwd ? k : 1 - k } })
-  settle(); busy = false
+  await Promise.race([Promise.all([2 * to, 2 * to - 1].flatMap(i => pages[i]?.src || []).map(load)), new Promise(r => setTimeout(r, 400))])
+  if (!flowing) { goal = clamp(to + extra, 0, last); extra = 0; flow(Math.abs(goal - s) === 1) }
 }
 const goPage = i => go(Math.ceil(i / 2), sideNow(i))
-const next = () => { if (busy) return; if (single && side === 0 && s < last) { side = 1; place() } else if (s < last) go(s + 1, 0) }
-const prev = () => { if (busy) return; if (single && side === 1 && s > 0) { side = 0; place() } else if (s > 0) go(s - 1, 1) }
-$('next').onclick = next; $('prev').onclick = prev
+let extra = 0 // clicks that come while a sheet is still in the air send another one after it
+const more = d => { if (flowing) goal = clamp(goal + d, 0, last); else if (!g) extra += d }
+const next = () => { if (busy) return more(1); if (single && side === 0 && s < last) { side = 1; place() } else if (s < last) go(s + 1, 0) }
+const prev = () => { if (busy) return more(-1); if (single && side === 1 && s > 0) { side = 0; place() } else if (s > 0) go(s - 1, 1) }
+
+/* ---- hold to flip: on a page, on an arrow, or with an arrow key ---- */
+function press(d) { // returns whether the book started to flip
+  if (calm.matches || held || g?.on || !(room(d) || (d > 0 ? s === 0 : s === last))) return false
+  thumb = d; if (single) side = 1
+  if (!busy) flow(false)
+  return true
+}
+const release = () => { thumb = 0 }
+for (const [id, d, f] of [['next', 1, next], ['prev', -1, prev]]) {
+  let wait = 0, ran = false
+  $(id).addEventListener('pointerdown', e => { ran = false; clearTimeout(wait); if (!e.button) wait = setTimeout(() => { ran = press(d) }, 260) })
+  for (const n of ['pointerup', 'pointercancel', 'pointerleave']) $(id).addEventListener(n, () => { clearTimeout(wait); if (ran) release() })
+  $(id).onclick = () => { if (ran) ran = false; else f() }
+  $(id).addEventListener('contextmenu', e => e.preventDefault())
+}
+addEventListener('keyup', e => { if (/^(Arrow(Left|Right)|Page(Up|Down))$/.test(e.key)) release() })
+addEventListener('blur', release)
 
 /* ---- drag a page ---- */
 const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -TH), hit = new THREE.Vector3()
 function worldX(e) { ray.setFromCamera({ x: e.clientX / innerWidth * 2 - 1, y: 1 - e.clientY / innerHeight * 2 }, cam); return ray.ray.intersectPlane(plane, hit) ? hit.x : 0 }
 let g = null, dragged = false
-desk.addEventListener('pointerdown', e => { dragged = false; if (busy || e.button || !e.isPrimary) return; g = { x: e.clientX, w: worldX(e), id: e.pointerId, t: performance.now() } })
+let wait = 0
+const ahead = e => s === 0 || s < last && (single ? e.clientX > innerWidth * .33 : worldX(e) > 0) // which way a click or a hold goes
+desk.addEventListener('pointerdown', e => {
+  dragged = false; clearTimeout(wait); if (e.button || !e.isPrimary) return
+  const d = ahead(e) ? 1 : -1
+  wait = setTimeout(() => { if (press(d)) { g = null; dragged = true; desk.setPointerCapture(e.pointerId) } }, 260)
+  if (!busy) g = { x: e.clientX, w: worldX(e), id: e.pointerId, t: performance.now() }
+})
 addEventListener('pointermove', e => {
   if (e.pointerType === 'mouse' && !calm.matches) { want.px = e.clientX / innerWidth * 2 - 1; want.py = e.clientY / innerHeight * 2 - 1; wake() }
   if (!g || e.pointerId !== g.id) return
   const dx = e.clientX - g.x
   if (!g.on) {
     if (Math.abs(dx) < 8) return
-    g.on = dragged = true; g.fwd = dx < 0; desk.setPointerCapture(g.id); desk.classList.add('drag')
+    clearTimeout(wait); g.on = dragged = true; g.fwd = dx < 0; desk.setPointerCapture(g.id); desk.classList.add('drag')
     const to = s + (g.fwd ? 1 : -1)
     if (to < 0 || to > last || calm.matches || (single && side === (g.fwd ? 0 : 1))) g.pan = true
-    else { busy = true; clearTimeout(idle); g.to = to; flights = leaves(s, to); g.f = flights[0]; hot.replaceChildren(); areas = [] }
+    else { busy = true; clearTimeout(idle); g.to = to; flights = [leaf(s, to)]; g.f = flights[0]; hot.replaceChildren(); areas = [] }
   }
   g.dx = dx
   if (!g.pan) {
@@ -371,6 +447,7 @@ addEventListener('pointermove', e => {
   }
 })
 async function drop(e) {
+  clearTimeout(wait); release(); setTimeout(() => { dragged = false })
   if (!g || e.pointerId !== g.id) return
   const d = g; g = null
   if (!d.on) return
@@ -379,18 +456,21 @@ async function drop(e) {
   const done = d.fwd ? d.f.t : 1 - d.f.t, quick = performance.now() - d.t < 280 && Math.abs(d.dx) > 30
   const ok = e.type !== 'pointercancel' && (done > .33 || quick), from = d.f.t, to = ok === d.fwd ? 1 : 0
   if (ok) { s = d.to; side = d.fwd ? 0 : 1; place() }
-  await run(480, t => { d.f.t = mix(from, to, out(clamp(t / 480))) })
+  await run(340, t => { d.f.t = mix(from, to, out(clamp(t / 340))) })
   settle(); busy = false
+  if (thumb) flow(false)
+  else if (extra) { const n = extra; extra = 0; go(s + n) }
 }
 addEventListener('pointerup', drop); addEventListener('pointercancel', drop)
 desk.addEventListener('click', e => {
   if (dragged) { dragged = false; e.preventDefault(); e.stopPropagation(); return }
-  if (busy) return
+  if (busy) return ahead(e) ? next() : prev()
   const l = e.target.closest('[data-lift]')
   if (l) return lift(l)
   if (e.target.closest('a,button')) return
-  worldX(e) > 0 || s === 0 ? next() : prev()
+  ahead(e) ? next() : prev()
 }, true)
+desk.addEventListener('contextmenu', e => { if (thumb || e.pointerType === 'touch') e.preventDefault() })
 desk.addEventListener('dragstart', e => e.preventDefault())
 
 /* ---- lift a piece off the page, hold for the loupe ---- */
@@ -428,8 +508,8 @@ box.addEventListener('click', e => { if (e.target === print && looked) { looked 
 
 addEventListener('keydown', e => {
   if (held) { if (e.key === 'Escape') lower(); return }
-  if (e.key === 'ArrowRight' || e.key === 'PageDown') next()
-  else if (e.key === 'ArrowLeft' || e.key === 'PageUp') prev()
+  const d = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0
+  if (d) { if (!e.repeat) d > 0 ? next() : prev(); else if (calm.matches) d > 0 ? next() : prev(); else if (!thumb) press(d) }
   else if (e.key === 'Home') go(0, 1)
   else if (e.key === 'End') go(last, 0)
 })

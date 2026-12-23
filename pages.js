@@ -43,11 +43,11 @@ function cover(src, b) { // the middle of a picture, cut to shape
   return a > b ? [(1 - b / a) / 2, 0, b / a, 1] : [0, (1 - a / b) / 2, 1, a / b]
 }
 const at = (x, y, len, deg) => [x + len * Math.sin(deg * Math.PI / 180), y + len * Math.cos(deg * Math.PI / 180)]
-/* the little man: 12 steps make a full stride, one step per sheet, so flipping makes him run */
+/* the little man: 8 steps make a full stride, one step per sheet, so flipping makes him run */
 function runner(c, n, x, y, size) {
   c.save(); c.translate(x, y); c.scale(size / 104, size / 104)
   c.lineCap = c.lineJoin = 'round'; c.strokeStyle = c.fillStyle = INK
-  const f = n / 12 * TAU, dy = -4 * Math.abs(Math.sin(f))
+  const f = n / 8 * TAU, dy = -4 * Math.abs(Math.sin(f))
   const limb = (X, Y, a, b, l1, l2, w) => { const k = at(X, Y, l1, a), e = at(...k, l2, b); c.lineWidth = w; c.beginPath(); c.moveTo(X, Y); c.lineTo(...k); c.lineTo(...e); c.stroke() }
   for (const q of [f, f + Math.PI]) limb(48, 64 + dy, 42 * Math.sin(q), 42 * Math.sin(q) - 12 - 62 * Math.max(0, Math.cos(q)), 16, 16, 11)
   for (const q of [f + Math.PI, f]) limb(53, 40 + dy, 46 * Math.sin(q), 46 * Math.sin(q) + 65, 13, 12, 8)
@@ -187,7 +187,7 @@ Object.assign(pages[contents], {
     c.fillStyle = INK; font(c, 13, 800); let y = 19
     for (const w of line.split(', ')) { c.fillText(w[0].toUpperCase() + w.slice(1), 8, y); y += 13 }
     stops.forEach((s, i) => { c.fillRect(66, rowY(i), 58, .4); font(c, 4.8, 600); c.fillText(s.title, 66, rowY(i) + 6.8); c.textAlign = 'right'; c.fillText(s.at, 124, rowY(i) + 6.8); c.textAlign = 'left' })
-    hand(c, 7.6); wrap(c, 'hold an edge and flip', 8, 79, 36, 6.6)
+    hand(c, 7.6); wrap(c, 'hold the page down and watch him run', 8, 73, 40, 6.6)
   },
 })
 
@@ -211,8 +211,8 @@ export function paint(i, cv) {
   }
   if (p.cover || p.bare) return
   c.fillStyle = INK
-  if (!p.plain && i > 2) { font(c, 2.8, 600); c.textAlign = right ? 'right' : 'left'; c.fillText(i, right ? W - 16 : 5, 95.5); c.textAlign = 'left' }
-  if (right && !p.noman && i < pages.length - 2) runner(c, i / 2, W - 14, 84, 13)
+  if (!p.plain && i > 2) { font(c, 2.8, 600); c.textAlign = right ? 'right' : 'left'; c.fillText(i, right ? W - 17.5 : 5, 95.5); c.textAlign = 'left' }
+  if (right && !p.noman && i < pages.length - 2) runner(c, i / 2, W - 15.5, 82, 15)
 }
 /* a paper index tab, 8.6 wide by 13 high, lettered near its outer edge */
 export function paintTab(t, cv, mirror) {
