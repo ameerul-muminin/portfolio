@@ -170,7 +170,7 @@ const TU = [W - 3, W + 1, W + 3, W + 7]
 const flags = tabs.map((t, i) => {
   const f = paper(TU, W - 1.6, W + 7), face = m => { const cv = sketch(270, 408, () => {}); paintTab(t, cv, m); return texture(cv) }
   setMap(f.front, face(false)); setMap(f.back, face(true)); f.front.castShadow = true
-  return { ...f, leaf: Math.floor(t.at / 2), z: -H / 2 + 6 + i * 14 }
+  return { ...f, leaf: Math.floor(t.at / 2), z: -H / 2 + 6 + i * 16 }
 })
 const outer = document.createElement('nav'); outer.setAttribute('aria-label', 'Sections'); outer.id = 'tabs'
 
@@ -231,7 +231,7 @@ function pose() {
     const x = fl.find(x => x.lo <= g.leaf && g.leaf < x.hi)
     const depth = (g.leaf - 1) / LEAVES
     const t = x ? x.t : g.leaf < lo ? 1 : 0
-    const pts = x ? curve(t, x.lead, hR, hL, x.eps, TU) : t ? curve(1, 0, hR, Math.max(0, depth * T), .02, TU) : curve(0, 0, Math.max(0, (1 - depth) * T - .1), hL, .02, TU)
+    const pts = x ? curve(t, x.lead, hR, hL, x.eps, TU) : t ? curve(1, 0, hR, Math.max(0, depth * T), .1, TU) : curve(0, 0, Math.max(0, (1 - depth) * T - .1), hL, .02, TU)
     shape(g.g, pts, g.z, g.z + 13); g.pts = pts
   })
   const cover = (o, k) => { o.o.position.y = mix(TH + T + .3, TH, k) }
