@@ -1,5 +1,5 @@
 import * as THREE from './lib/three.module.min.js'
-import { W, H, pages, pieces, tabs, stops, last, ready, load, paint, paintTab } from './pages.js'
+import { W, H, pages, pieces, tabs, stops, last, ready, load, paint, paintTab, spot, TALL, manFront, manRun } from './pages.js'
 
 const $ = id => document.getElementById(id)
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), coarse = matchMedia('(pointer: coarse)').matches
@@ -49,27 +49,29 @@ const RES = coarse ? 1200 : 1600, KEEP = coarse ? 10 : 18
 const cache = new Map()
 function tex(i) {
   let e = cache.get(i)
-  if (e) { cache.delete(i); cache.set(i, e); return e.t }
+  if (e) { cache.delete(i); cache.set(i, e); return e }
   const cv = document.createElement('canvas'); cv.width = RES; cv.height = RES * .75
-  paint(i, cv); e = { t: texture(cv), cv }; cache.set(i, e)
+  const rv = document.createElement('canvas'); rv.width = RES / 2; rv.height = RES * .375 // height and gloss of what is glued on
+  paint(i, cv, rv); e = { t: texture(cv), r: texture(rv, false), cv, rv }; cache.set(i, e)
   const waits = (pages[i]?.src || []).map(load)
   e.done = !waits.length
-  if (waits.length) Promise.all(waits).then(() => { if (cache.get(i) !== e) return; paint(i, cv); e.done = true; e.t.needsUpdate = true; wake() })
-  return e.t
+  if (waits.length) Promise.all(waits).then(() => { if (cache.get(i) !== e) return; paint(i, cv, rv); e.done = true; e.t.needsUpdate = e.r.needsUpdate = true; wake() })
+  return e
 }
 /* small prints of every page, kept ready so sheets can stream past without waiting */
 const small = new Map()
 let quick = false
+const bare = (() => { const cv = document.createElement('canvas'); cv.width = 400; cv.height = 300; paint(-1, document.createElement('canvas'), cv); return texture(cv, false) })()
 function proof(i) {
   let e = small.get(i); if (e) return e
   const cv = document.createElement('canvas'); cv.width = coarse ? 600 : 800; cv.height = cv.width * .75
-  paint(i, cv); e = { t: texture(cv), done: !pages[i]?.src.length }; small.set(i, e)
+  paint(i, cv); e = { t: texture(cv), r: bare, done: !pages[i]?.src.length }; small.set(i, e)
   if (!e.done) e.wait = Promise.all(pages[i].src.map(load)).then(() => { paint(i, cv); e.done = e.t.needsUpdate = true; wake() })
   return e
 }
 function pick(i) {
-  if (quick) return cache.get(i)?.done ? tex(i) : proof(i).t
-  const t = tex(i); return !cache.get(i).done && small.get(i)?.done ? small.get(i).t : t
+  if (quick) return cache.get(i)?.done ? tex(i) : proof(i)
+  const t = tex(i); return !cache.get(i).done && small.get(i)?.done ? small.get(i) : t
 }
 let proofing = false
 async function proofs() { // one page at a time, nearest first, while nothing moves
@@ -82,14 +84,14 @@ async function proofs() { // one page at a time, nearest first, while nothing mo
 }
 function trim() {
   const used = new Set(); scene.traverse(o => o.material?.map && o.visible && used.add(o.material.map))
-  for (const [i, e] of cache) { if (cache.size <= KEEP) break; if (!used.has(e.t)) { e.t.dispose(); e.cv.width = 0; cache.delete(i) } }
+  for (const [i, e] of cache) { if (cache.size <= KEEP) break; if (!used.has(e.t)) { e.t.dispose(); e.r.dispose(); e.cv.width = e.rv.width = 0; cache.delete(i) } }
 }
 let idle = 0
 function preload(s) {
   clearTimeout(idle)
   const want = [2 * s + 1, 2 * s + 2, 2 * s - 2, 2 * s - 3].filter(i => i > 0 && i < pages.length)
   for (const i of [2 * s + 3, 2 * s + 4, 2 * s - 4, 2 * s - 5]) pages[i]?.src.forEach(load)
-  const next = () => { const i = want.shift(); if (i === undefined) return; if (!busy) { gl.initTexture(tex(i)); trim() } idle = setTimeout(next, 60) }
+  const next = () => { const i = want.shift(); if (i === undefined) return; if (!busy) { const e = tex(i); gl.initTexture(e.t); gl.initTexture(e.r); trim() } idle = setTimeout(next, 60) }
   idle = setTimeout(next, 120)
 }
 
@@ -144,6 +146,8 @@ function paper(us, u0, u1) {
   o.add(front, back); scene.add(o)
   return { o, front, back, g }
 }
+const RELIEF = 1.1
+const setPage = (m, e) => { if (m.material.bumpMap !== e.r) { const had = !!m.material.bumpMap; m.material.bumpMap = m.material.roughnessMap = e.r; m.material.bumpScale = RELIEF; if (!had) m.material.needsUpdate = true } setMap(m, e.t) }
 const setMap = (m, t) => { if (m.material.map !== t) { const had = !!m.material.map; m.material.map = t; if (m.material.emissive.r) m.material.emissiveMap = t; if (!had) m.material.needsUpdate = true } }
 
 const rest = [paper(U, 0, W), paper(U, 0, W)] // left, right
@@ -182,8 +186,8 @@ function sheetOn(y, up, flip) { // a flat printed area on a board
 function board(y0, inner, outer) {
   const o = new THREE.Group(), b = slab(W + OVER + .2, H + 2 * OVER, TH, .7), up = y0 ? 1 : -1
   b.position.set((W + OVER + .2) / 2, y0 ? -TH / 2 : TH / 2, 0); o.add(b)
-  const lining = new THREE.Mesh(sheetOn(up * .03, up, up < 0), new THREE.MeshStandardMaterial({ map: tex(inner), roughness: .9 })); lining.receiveShadow = true; o.add(lining)
-  const art = new THREE.Mesh(sheetOn(-up * (TH + .03), -up, up > 0), ink.clone()); art.material.map = tex(outer); art.receiveShadow = true; o.add(art)
+  const lining = new THREE.Mesh(sheetOn(up * .03, up, up < 0), new THREE.MeshStandardMaterial({ map: tex(inner).t, roughness: .9, bumpMap: tex(inner).r, bumpScale: RELIEF })); lining.receiveShadow = true; o.add(lining)
+  const art = new THREE.Mesh(sheetOn(-up * (TH + .03), -up, up > 0), ink.clone()); art.material.map = tex(outer).t; art.receiveShadow = true; o.add(art)
   scene.add(o); return { o, lining, art }
 }
 const front = board(0, 1, 0), backB = board(1, pages.length - 2, pages.length - 1)
@@ -238,8 +242,8 @@ function pose() {
   const hL = turned / LEAVES * T, hR = T - hL
   const L = curve(1, 0, hR, hL, 0), R = curve(0, 0, hR, hL, 0)
   const l = Math.min(lo, last - 1), r = Math.max(hi, 1)
-  rest[0].o.visible = l > 1; if (l > 1) { shape(rest[0].g, L, -H / 2, H / 2); setMap(rest[0].back, pick(2 * l - 1)) }
-  rest[1].o.visible = r < last - 1; if (r < last - 1) { shape(rest[1].g, R, -H / 2, H / 2); setMap(rest[1].front, pick(2 * r)) }
+  rest[0].o.visible = l > 1; if (l > 1) { shape(rest[0].g, L, -H / 2, H / 2); setPage(rest[0].back, pick(2 * l - 1)) }
+  rest[1].o.visible = r < last - 1; if (r < last - 1) { shape(rest[1].g, R, -H / 2, H / 2); setPage(rest[1].front, pick(2 * r)) }
   block(blocks[0], L, hL); block(blocks[1], R, hR)
 
   let k = 0
@@ -248,7 +252,7 @@ function pose() {
     const o = flyers[k]; x.eps = mix(fl.length - k, k + 1, x.t) * .06
     x.lead = (x.fwd ? 1 : -1) * .62 * Math.sin(Math.PI * x.t) * (1.15 - (x.fwd ? x.t : 1 - x.t) * .9)
     o.o.visible = true; shape(o.g, curve(x.t, x.lead, hR, hL, x.eps), -H / 2, H / 2)
-    setMap(o.front, pick(2 * x.lo)); setMap(o.back, pick(2 * x.hi - 1)); k++
+    setPage(o.front, pick(2 * x.lo)); setPage(o.back, pick(2 * x.hi - 1)); k++
   }
   for (; k < flyers.length; k++) flyers[k].o.visible = false
   flags.forEach(g => {
@@ -267,6 +271,69 @@ function pose() {
   const x0 = f < 1 ? mix(0, -W, f) : -W, x1 = b > 0 ? mix(W, 0, b) : W
   contact.scale.set(((x1 - x0) + 16) * 1.12, (H + 14) * 1.25, 1); contact.position.x = (x0 + x1) / 2 + 2; contact.position.z = 2
 }
+
+/* ================= the stickyman =================
+   He is the i on the cover. Opening the book throws him in the air; he lands inside, runs to the corner and lives there.
+   A turning sheet makes him hop, a flip makes him run. */
+const CELL = 640, FOOT = 560 // his canvas, in the units of the tracing
+const man = (() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = coarse ? 384 : 512
+  const t = texture(cv), geo = new THREE.PlaneGeometry(CELL / TALL, CELL / TALL); geo.translate(0, (FOOT - CELL / 2) / TALL, 0); geo.rotateX(-Math.PI / 2)
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: .95, depthTest: false, depthWrite: false }))
+  m.renderOrder = 9; m.castShadow = true; m.frustumCulled = false; m.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: t, alphaTest: .5 })
+  scene.add(m); return { cv, t, m, pose: '', stride: 0, x: 0, z: 0, mode: 'home', t0: 0, was: 0 }
+})()
+function dress(id, f) { // draw a pose, unless he is already in it
+  if (man.pose === id) return
+  man.pose = id; const c = man.cv.getContext('2d'), k = man.cv.width / CELL
+  c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, man.cv.width, man.cv.height); c.setTransform(k, 0, 0, k, CELL / 2 * k, FOOT * k); f(c); man.t.needsUpdate = true
+}
+const stand = (o = {}) => dress('f' + Object.values(o).map(v => v.toFixed(2)), c => manFront(c, o)), stride = p => dress('r' + (p % 1).toFixed(3), c => manRun(c, p))
+const HOME = { x: W - 10, z: H / 2 - 5.5, size: 15 }, COVER = { x: spot.x + .4, z: spot.y - H / 2, size: spot.size }, LAND = { x: 24, z: HOME.z }
+const CROUCH = 230, AIR = 900, SQUASH = 170, DASH = 1050
+function put(x, y, z, size, turn = 0) { const m = man.m; m.visible = size > 0; m.position.set(x, y, z); m.rotation.z = turn; m.scale.setScalar(size) }
+/* where he is now; returns whether he is still moving */
+function act(now) {
+  const dt = Math.min(60, now - man.was); man.was = now
+  const lo = flights.length ? flights[0].lo : s, hi = flights.length ? flights.at(-1).hi : s, cover = flights.find(x => x.kind === 'front'), back = flights.find(x => x.kind === 'back'), sheets = flights.filter(x => x.kind === 'paper')
+  const ground = x => lie(x, T - count(s) / LEAVES * T) + .35
+  if (man.mode === 'leap' && (s !== 1 || sheets.length || thumb)) man.mode = 'home'
+  const t = now - man.t0
+  if (man.mode === 'leap' && t >= CROUCH) {
+    const a = Math.PI * (cover ? cover.t : 1), u = clamp((t - CROUCH) / AIR)
+    if (u < 1) {
+      const from = COVER.x + .4, x = mix(from, LAND.x, u * u * (3 - 2 * u)), z = mix(COVER.z, LAND.z, u), top_ = TH + T + 1
+      const lid = Math.cos(a) > 0 && x < W * Math.cos(a) ? x * Math.tan(a) + top_ + 3 : 0 // the cover pushes him up
+      const y = Math.max(mix(top_, ground(LAND.x), u) + 4 * 118 * u * (1 - u), lid)
+      const fly = Math.sin(Math.PI * clamp(u * 1.1)); stand({ arm: 128 * fly, open: 26 * fly, up: 34 * Math.sin(Math.PI * u) }); put(x, y, z, mix(COVER.size, HOME.size, u * u), 0)
+      return true
+    }
+    const q = t - CROUCH - AIR
+    if (q < SQUASH) { stand({ arm: 40 * (1 - q / SQUASH), squash: .3 * Math.sin(Math.PI * q / SQUASH) }); put(LAND.x, ground(LAND.x), LAND.z, HOME.size); return true }
+    const v = clamp((q - SQUASH) / DASH)
+    if (v < 1) { const x = mix(LAND.x, HOME.x, v * (2 - v) * .4 + v * .6); man.stride += dt / 430; stride(man.stride); put(x, ground(x), HOME.z, HOME.size); return true }
+    man.mode = 'rest'; man.t0 = now
+  }
+  if ((cover && !(sheets.length && cover.t > .5)) || (s === 0 && !flights.length)) { // stuck to the front cover
+    const a = Math.PI * (cover ? cover.t : 0), y = TH + .12, sq = man.mode === 'leap' ? Math.sin(Math.PI * clamp(t / CROUCH)) : 0
+    stand({ squash: .2 * sq }); const h = front.o.position.y
+    put(COVER.x * Math.cos(a) - y * Math.sin(a), h + COVER.x * Math.sin(a) + y * Math.cos(a), COVER.z, COVER.size, a); return man.mode === 'leap'
+  }
+  if (back || (s === last && !flights.length)) { // shut in with the back cover
+    const a = Math.PI * (back ? back.t : 1); stand(); put(HOME.x * Math.cos(a) - .4 * Math.sin(a), backB.o.position.y + HOME.x * Math.sin(a) + .4 * Math.cos(a), HOME.z, back || s !== last ? HOME.size : 0, a); return false
+  }
+  if (sheets.length) {
+    if (quick) { man.stride += dt / 400; man.mode = 'run'; stride(man.stride); put(HOME.x, ground(HOME.x) + 3, HOME.z, HOME.size); return true }
+    const x = sheets[0], u = clamp((x.fwd ? x.t : 1 - x.t) * 1.25), v = x.fwd ? u : clamp(((1 - x.t) - .15) / .85), f = Math.sin(Math.PI * v) // over the sheet
+    stand({ arm: 118 * f, open: 16 * f, up: 26 * f, squash: 0 }); put(HOME.x, ground(HOME.x) + 40 * f, HOME.z, HOME.size); man.mode = 'hop'; return false
+  }
+  if (man.mode === 'run' || man.mode === 'hop') { man.mode = 'rest'; man.t0 = now }
+  const r = man.mode === 'rest' ? (now - man.t0) / 260 : 1
+  stand(r < 1 && !calm.matches ? { squash: .16 * Math.sin(Math.PI * r) } : {}); put(HOME.x, ground(HOME.x), HOME.z, HOME.size)
+  if (r >= 1) man.mode = 'home'
+  return r < 1
+}
+function leap(wait) { if (!calm.matches) { man.mode = 'leap'; man.t0 = performance.now() - (wait ? 0 : CROUCH); wake() } }
 
 /* ---- camera ---- */
 const aim = { x: W / 2, d: 600 }, eye = { x: W / 2, d: 600, px: 0, py: 0 }, want = { px: 0, py: 0 }
@@ -363,6 +430,7 @@ async function flow(slow) {
         dir = d
         const lo = d > 0 ? s : s - 1, kind = lo === 0 ? 'front' : lo === last - 1 ? 'back' : 'paper', one = kind === 'paper' && !quick
         const x = { kind, lo, hi: lo + 1, fwd: d > 0, t: d > 0 ? 0 : 1, p: 0, t0: now, ms: kind !== 'paper' ? 1000 : one ? 850 : 560, ease: kind !== 'paper' || one ? soft : spring }
+        if (kind === 'front' && d > 0 && goal === 1 && !thumb) { x.t0 += CROUCH - 60; leap(true) }
         order.push(x); d > 0 ? flights.push(x) : flights.unshift(x)
         const gap = kind !== 'paper' ? 420 : thumb ? Math.max(92, 190 - sent * 16) : clamp(1500 / far, 60, 120)
         due = now + gap; sent++; s += d
@@ -396,7 +464,7 @@ async function go(to, sd) {
 const goPage = i => go(Math.ceil(i / 2), sideNow(i))
 let extra = 0 // clicks that come while a sheet is still in the air send another one after it
 const more = d => { if (flowing) goal = clamp(goal + d, 0, last); else if (!g) extra += d }
-const next = () => { if (busy) return more(1); if (single && side === 0 && s < last) { side = 1; place() } else if (s < last) go(s + 1, 0) }
+const next = () => { if (busy) return more(1); if (single && side === 0 && s < last) { side = 1; place() } else if (s < last) go(s + 1, s ? 0 : 1) }
 const prev = () => { if (busy) return more(-1); if (single && side === 1 && s > 0) { side = 0; place() } else if (s > 0) go(s - 1, 1) }
 
 /* ---- hold to flip: on a page, on an arrow, or with an arrow key ---- */
@@ -426,7 +494,9 @@ const ahead = e => s === 0 || s < last && (single ? e.clientX > innerWidth * .33
 desk.addEventListener('pointerdown', e => {
   dragged = false; clearTimeout(wait); if (e.button || !e.isPrimary) return
   const d = ahead(e) ? 1 : -1
-  wait = setTimeout(() => { if (press(d)) { g = null; dragged = true; desk.setPointerCapture(e.pointerId) } }, 260)
+  const id = wait = setTimeout(() => requestAnimationFrame(() => setTimeout(() => { // a slow machine may still have a drag to report
+    if (wait === id && press(d)) { g = null; dragged = true; desk.setPointerCapture(e.pointerId) }
+  })), 260)
   if (!busy) g = { x: e.clientX, w: worldX(e), id: e.pointerId, t: performance.now() }
 })
 addEventListener('pointermove', e => {
@@ -435,7 +505,7 @@ addEventListener('pointermove', e => {
   const dx = e.clientX - g.x
   if (!g.on) {
     if (Math.abs(dx) < 8) return
-    clearTimeout(wait); g.on = dragged = true; g.fwd = dx < 0; desk.setPointerCapture(g.id); desk.classList.add('drag')
+    clearTimeout(wait); wait = 0; g.on = dragged = true; g.fwd = dx < 0; desk.setPointerCapture(g.id); desk.classList.add('drag')
     const to = s + (g.fwd ? 1 : -1)
     if (to < 0 || to > last || calm.matches || (single && side === (g.fwd ? 0 : 1))) g.pan = true
     else { busy = true; clearTimeout(idle); g.to = to; flights = [leaf(s, to)]; g.f = flights[0]; hot.replaceChildren(); areas = [] }
@@ -447,7 +517,7 @@ addEventListener('pointermove', e => {
   }
 })
 async function drop(e) {
-  clearTimeout(wait); release(); setTimeout(() => { dragged = false })
+  clearTimeout(wait); wait = 0; release(); setTimeout(() => { dragged = false })
   if (!g || e.pointerId !== g.id) return
   const d = g; g = null
   if (!d.on) return
@@ -455,7 +525,8 @@ async function drop(e) {
   if (d.pan) { if (d.dx < -30) next(); else if (d.dx > 30) prev(); return }
   const done = d.fwd ? d.f.t : 1 - d.f.t, quick = performance.now() - d.t < 280 && Math.abs(d.dx) > 30
   const ok = e.type !== 'pointercancel' && (done > .33 || quick), from = d.f.t, to = ok === d.fwd ? 1 : 0
-  if (ok) { s = d.to; side = d.fwd ? 0 : 1; place() }
+  if (ok && d.f.kind === 'front' && d.fwd) leap(false)
+  if (ok) { s = d.to; side = d.fwd && s > 1 ? 0 : 1; place() }
   await run(340, t => { d.f.t = mix(from, to, out(clamp(t / 340))) })
   settle(); busy = false
   if (thumb) flow(false)
@@ -523,6 +594,7 @@ function tick(now) {
   for (const [n, to] of [['x', aim.x], ['d', aim.d], ['px', want.px], ['py', want.py]]) {
     if (Math.abs(to - eye[n]) > (n[0] === 'p' ? .002 : .03)) { eye[n] += (to - eye[n]) * k; moving = true } else eye[n] = to
   }
+  if (act(now)) moving = true
   look(eye); pose(); gl.render(scene, cam); if (!flights.length) lay()
   ticking = false; if (moving) { ticking = true; requestAnimationFrame(tick) }
 }
