@@ -247,27 +247,39 @@ const WORK = {
    "h": 1080
   },
   {
-   "src": "work/1-posters/22%20A%20long%20way.jpg",
-   "title": "A long way",
+   "src": "work/1-posters/22%20Boredom.jpg",
+   "title": "Boredom",
    "w": 1080,
-   "h": 736
+   "h": 1080
   }
  ],
  "2-type": [
   {
-   "src": "work/2-type/01%20Perfection%20kills%20creativity.jpg",
-   "title": "Perfection kills creativity",
+   "src": "work/2-type/01%20Perfection.jpg",
+   "title": "Perfection",
    "w": 1080,
-   "h": 736
+   "h": 1080
   },
   {
-   "src": "work/2-type/02%20Build%20things.jpg",
-   "title": "Build things",
+   "src": "work/2-type/02%20Alone.jpg",
+   "title": "Alone",
    "w": 1080,
-   "h": 736
+   "h": 1080
   },
   {
-   "src": "work/2-type/03%20Boi%20binimoy%20lettering.jpg",
+   "src": "work/2-type/03%20Curiosity.jpg",
+   "title": "Curiosity",
+   "w": 1080,
+   "h": 1080
+  },
+  {
+   "src": "work/2-type/04%20Build.jpg",
+   "title": "Build",
+   "w": 1080,
+   "h": 1080
+  },
+  {
+   "src": "work/2-type/05%20Boi%20binimoy%20lettering.jpg",
    "title": "Boi binimoy lettering",
    "w": 1560,
    "h": 1200
